@@ -275,10 +275,14 @@ private fun TotalsCards(state: SecurityUiState) {
 @Composable
 private fun ImagesCard(state: SecurityUiState, viewModel: SecurityViewModel) {
     val summary = state.summary ?: return
+    // Images du dernier cycle uniquement (`active = false` = l'image ne
+    // tourne plus : l'API garde son historique mais elle n'est plus
+    // rescannée) — la liste reflète donc exactement le dernier scan.
+    val online = summary.images.filter { it.active }
     OutlinedCard {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
-                "Images des conteneurs — ${summary.images.size}",
+                "Images en ligne — ${online.size}",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -288,8 +292,14 @@ private fun ImagesCard(state: SecurityUiState, viewModel: SecurityViewModel) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            } else if (online.isEmpty()) {
+                Text(
+                    "Aucune image active au dernier scan.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
-            summary.images.forEach { img -> ImageRow(img, viewModel) }
+            online.forEach { img -> ImageRow(img, viewModel) }
         }
     }
 }
@@ -327,14 +337,6 @@ private fun ImageRow(img: SecurityImage, viewModel: SecurityViewModel) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (!img.active) {
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        "inactive",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
                 if (img.status == "error") {
                     Spacer(Modifier.width(8.dp))
                     Text(

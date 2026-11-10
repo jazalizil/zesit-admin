@@ -201,25 +201,33 @@ class SecurityViewModel(private val container: AppContainer) : ViewModel() {
     // --- Scan manuel ---
 
     /**
-     * POST /sc-api/scan puis surveille la fin du scan côté serveur (health) :
-     * rafraîchit le résumé dès qu'il est terminé. 409 = un scan tourne déjà.
+     * POST /sc-api/scan puis surveille la fin du run **sur son statut**
+     * (requested → running → done/error via l'historique) : rafraîchit le
+     * résumé dès qu'il est terminé. 409 = un scan tourne déjà → même
+     * surveillance.
+     *
+     * On ne se fie PAS à `health.scanning` pour conclure : un run fraîchement
+     * `requested` (en file d'attente, ramassé par le master en ~5 s) n'est pas
+     * encore « scanning » — un poll précoce sur health concluait à une fin
+     * immédiate et rechargeait l'ancien résumé (résultats périmés).
      */
     fun triggerScan() {
         val base = currentConfig ?: return
         scanJob?.cancel()
         scanJob = viewModelScope.launch {
             try {
-                try {
+                val runId = try {
                     api.triggerScan(base.first, base.second)
                 } catch (_: SecurityScanConflictException) {
                     // Un scan tourne déjà : on le surveille de la même façon.
+                    null
                 }
                 _uiState.value = _uiState.value.copy(scanRequested = true)
-                // Poll léger : le run est ramassé par le master en <= 5 s, puis
-                // durée variable selon les images — on borne à ~1 h.
+                // Poll léger : file d'attente variable, puis durée selon les
+                // images — borné à ~1 h.
                 repeat(MAX_SCAN_POLLS) {
                     delay(POLL_SECONDS * 1000L)
-                    if (!api.health(base.first).scanning) {
+                    if (scanFinished(base, runId)) {
                         _uiState.value = _uiState.value.copy(scanRequested = false)
                         reload()
                         return@launch
@@ -230,6 +238,30 @@ class SecurityViewModel(private val container: AppContainer) : ViewModel() {
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(scanRequested = false, error = friendly(e))
             }
+        }
+    }
+
+    /**
+     * Fin de scan constatée sur les runs de `/sc-api/scans` :
+     *  - run déclenché ([runId] connu) : fini quand il apparaît en
+     *    `done`/`error` — tant qu'il est `requested`/`running` (ou pas encore
+     *    listé) on attend ;
+     *  - 409 ([runId] inconnu) : fini quand plus aucun run n'est
+     *    `requested`/`running`.
+     * L'historique peut échouer en passager : on continue d'attendre.
+     */
+    private suspend fun scanFinished(base: Pair<String, String>, runId: Long?): Boolean {
+        val runs = try {
+            api.scans(base.first, base.second, limit = SCANS_WATCH_WINDOW).runs
+        } catch (_: Exception) {
+            return false
+        }
+        return if (runId != null) {
+            runs.firstOrNull { it.id == runId }
+                ?.let { it.status == "done" || it.status == "error" }
+                ?: false
+        } else {
+            runs.none { it.status == "requested" || it.status == "running" }
         }
     }
 
@@ -316,5 +348,6 @@ class SecurityViewModel(private val container: AppContainer) : ViewModel() {
         const val DETAIL_PAGE = 50
         const val POLL_SECONDS = 6L
         const val MAX_SCAN_POLLS = 600
+        const val SCANS_WATCH_WINDOW = 20
     }
 }

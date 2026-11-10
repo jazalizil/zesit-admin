@@ -550,6 +550,7 @@ private fun RequestRow(req: TrafficRequest) {
             Text(
                 listOfNotNull(
                     req.ts.take(19),
+                    req.host,
                     req.ip,
                     req.country_code,
                     req.ua_browser?.take(20),
@@ -603,7 +604,11 @@ private fun IpSheetDialog(sheet: fr.zesit.admin.traffic.TrafficIpSheet, viewMode
                 )
                 sheet.requests.take(5).forEach { req ->
                     Text(
-                        "${req.method} ${req.path.take(40)} · ${req.ts.take(19)}",
+                        listOfNotNull(
+                            "${req.method} ${req.path.take(40)}",
+                            req.host,
+                            req.ts.take(19),
+                        ).joinToString(" · "),
                         style = MaterialTheme.typography.labelSmall,
                         fontFamily = FontFamily.Monospace,
                         maxLines = 1,

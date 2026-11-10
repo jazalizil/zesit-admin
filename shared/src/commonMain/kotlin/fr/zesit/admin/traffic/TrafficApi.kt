@@ -35,6 +35,15 @@ interface TrafficApi {
 
     /** Requêtes suspectes uniquement (scanners, injections, sondes de fichiers). */
     suspend fun alerts(baseUrl: String, token: String, hours: Double = 24.0, limit: Int = 100): TrafficAlerts
+
+    /** IP bannies (table `bans`) — appliquées par Caddy à la porte des sites (snippet ban_check). */
+    suspend fun bans(baseUrl: String, token: String): TrafficBanList
+
+    /** Bannit une IP (raison optionnelle) — coupée par Caddy dès la requête suivante. */
+    suspend fun banIp(baseUrl: String, token: String, ip: String, reason: String? = null): TrafficBanAck
+
+    /** Débannit une IP — false si déjà absente (idempotent). */
+    suspend fun unbanIp(baseUrl: String, token: String, ip: String): Boolean
 }
 
 /** Filtres du journal ([TrafficApi.requests]). `hours <= 0` = aucune fenêtre temporelle. */

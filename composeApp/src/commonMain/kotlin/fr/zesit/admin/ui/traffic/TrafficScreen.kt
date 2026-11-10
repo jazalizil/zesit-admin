@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -42,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import fr.zesit.admin.traffic.TrafficIntel
 import fr.zesit.admin.traffic.TrafficRequest
 import fr.zesit.admin.traffic.TrafficStatsEnvelope
 import fr.zesit.admin.ui.common.OutlinedButtonVariant
@@ -153,7 +155,8 @@ private fun TrafficDashboard(state: TrafficUiState, viewModel: TrafficViewModel,
                     StatCards(state)
                     TimelineCard(state.stats)
                     TopsGrid(state, viewModel)
-                    state.alerts?.let { AlertsCard(it) }
+                    state.alerts?.let { AlertsCard(it, viewModel) }
+                    state.bans?.let { bans -> if (bans.total > 0) BansCard(bans, state, viewModel) }
                     JournalCard(state, viewModel)
                 }
                 state.error?.let {
@@ -177,7 +180,10 @@ private fun TrafficDashboard(state: TrafficUiState, viewModel: TrafficViewModel,
         )
     }
     state.ipSheet?.let { sheet ->
-        IpSheetDialog(sheet, viewModel)
+        IpSheetDialog(sheet, state, viewModel)
+    }
+    state.requestSheet?.let {
+        RequestSheetDialog(state, viewModel)
     }
 }
 
@@ -426,7 +432,7 @@ private fun TopListCard(
 // --- Alertes ---
 
 @Composable
-private fun AlertsCard(alerts: fr.zesit.admin.traffic.TrafficAlerts) {
+private fun AlertsCard(alerts: fr.zesit.admin.traffic.TrafficAlerts, viewModel: TrafficViewModel) {
     if (alerts.requests.isEmpty()) return
     OutlinedCard {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -439,7 +445,7 @@ private fun AlertsCard(alerts: fr.zesit.admin.traffic.TrafficAlerts) {
                 )
             }
             alerts.requests.take(12).forEach { req ->
-                RequestRow(req)
+                RequestRow(req, viewModel::openRequest)
             }
         }
     }
@@ -499,7 +505,7 @@ private fun JournalCard(state: TrafficUiState, viewModel: TrafficViewModel) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 journal.requests.forEach { req ->
-                    RequestRow(req)
+                    RequestRow(req, viewModel::openRequest)
                 }
                 if (journal.requests.size < journal.total) {
                     VariantOutlinedButton(
@@ -519,9 +525,15 @@ private fun JournalCard(state: TrafficUiState, viewModel: TrafficViewModel) {
     }
 }
 
+/** Ligne du journal/des alertes — cliquable vers le modal détail requête ([RequestSheetDialog]). */
 @Composable
-private fun RequestRow(req: TrafficRequest) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+private fun RequestRow(req: TrafficRequest, onClick: ((TrafficRequest) -> Unit)? = null) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable { onClick(req) } else Modifier)
+            .padding(vertical = 4.dp),
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 req.method,
@@ -578,7 +590,11 @@ private fun RequestRow(req: TrafficRequest) {
 // --- Fiche IP ---
 
 @Composable
-private fun IpSheetDialog(sheet: fr.zesit.admin.traffic.TrafficIpSheet, viewModel: TrafficViewModel) {
+private fun IpSheetDialog(
+    sheet: fr.zesit.admin.traffic.TrafficIpSheet,
+    state: TrafficUiState,
+    viewModel: TrafficViewModel,
+) {
     AlertDialog(
         onDismissRequest = viewModel::closeIp,
         title = { Text("Fiche IP — ${sheet.ip}") },
@@ -586,15 +602,7 @@ private fun IpSheetDialog(sheet: fr.zesit.admin.traffic.TrafficIpSheet, viewMode
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 val intel = sheet.intel
                 Text(
-                    listOfNotNull(
-                        intel.country?.let { c -> if (intel.city != null) "$c — ${intel.city}" else c },
-                        intel.as_org?.let { "AS${intel.asn ?: "?"} $it" },
-                        intel.ptr,
-                        intel.isp?.let { "FAI : $it" },
-                        intel.abuse_confidence?.let { "AbuseIPDB : $it% (${fmtInt(intel.abuse_reports ?: 0)} signalements)" },
-                        intel.abuse_usage,
-                        intel.abuse_emails.firstOrNull()?.let { "signaler : $it" },
-                    ).joinToString("\n"),
+                    intelText(intel).ifBlank { "Aucun enrichissement disponible." },
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Text(
@@ -613,12 +621,269 @@ private fun IpSheetDialog(sheet: fr.zesit.admin.traffic.TrafficIpSheet, viewMode
                         fontFamily = FontFamily.Monospace,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { viewModel.openRequest(req) },
                     )
                 }
             }
         },
-        confirmButton = { TextButton(onClick = viewModel::closeIp) { Text("Fermer") } },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                VariantOutlinedButton(
+                    onClick = {
+                        if (sheet.banned) viewModel.unbanIp(sheet.ip) else viewModel.banIp(sheet.ip)
+                    },
+                    enabled = sheet.ip !in state.banBusyIps,
+                    variant = if (sheet.banned) OutlinedButtonVariant.ACCENT else OutlinedButtonVariant.DANGER,
+                ) {
+                    Icon(
+                        Icons.Default.Block,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (sheet.banned) "Débannir" else "Bannir")
+                }
+                TextButton(onClick = viewModel::closeIp) { Text("Fermer") }
+            }
+        },
     )
 }
+
+// --- IP bannies ---
+
+@Composable
+private fun BansCard(bans: fr.zesit.admin.traffic.TrafficBanList, state: TrafficUiState, viewModel: TrafficViewModel) {
+    OutlinedCard {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "IP bannies — ${fmtInt(bans.total)} (coupées par Caddy)",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            bans.bans.forEach { ban ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        ban.ip,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { viewModel.openIp(ban.ip) },
+                    )
+                    Text(
+                        listOfNotNull(ban.reason?.take(40), ban.created_at.take(10)).joinToString(" · "),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    VariantOutlinedButton(
+                        onClick = { viewModel.unbanIp(ban.ip) },
+                        enabled = ban.ip !in state.banBusyIps,
+                        variant = OutlinedButtonVariant.ACCENT,
+                    ) {
+                        Text("Débannir")
+                    }
+                }
+            }
+        }
+    }
+}
+
+// --- Fiche détaillée requête (dialogue) ---
+
+/**
+ * Modal détail d'une requête : la ligne cliquée s'affiche d'emblée, complétée
+ * dès que l'API répond par le détail brut (`/requests/<id>` : protocole, TLS,
+ * headers, body stocké) et par la fiche IP de l'émetteur (géo, ASN, AbuseIPDB).
+ * Contenu scrollable borné à l'espace du dialogue — pattern FindingsDialog
+ * (security), filtres/sections hors de la fenêtre évités.
+ */
+@Composable
+private fun RequestSheetDialog(state: TrafficUiState, viewModel: TrafficViewModel) {
+    val req = state.requestSheet ?: return
+    val detail = state.requestDetail
+    AlertDialog(
+        onDismissRequest = viewModel::closeRequest,
+        title = { Text("Requête #${req.id}") },
+        text = {
+            Column {
+                // Contenu scrollable borné à l'espace du dialogue — le dialogue
+                // prend sa hauteur utile sans excéder la fenêtre (pattern
+                // FindingsDialog, security).
+                Column(
+                    Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (state.requestLoading) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Text("Chargement du détail…", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    if (detail == null && !state.requestLoading) {
+                        Text(
+                            "Détail brut indisponible (requête absente côté serveur ou appel en échec).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    Text(
+                        req.method + " " + req.path + (req.query?.let { "?$it" } ?: ""),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                    if ((detail?.suspicious ?: req.suspicious) > 0 || (detail?.suspicious_reason ?: req.reason) != null) {
+                        Text(
+                            "⚠ ${detail?.suspicious_reason ?: req.reason ?: "suspecte"}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    DetailLines(
+                        listOfNotNull(
+                            "Date" to req.ts.take(19),
+                            "Protocole" to detail?.proto,
+                            "Statut" to (detail?.status ?: req.status)?.toString(),
+                            "Source" to sourceLabel(req.source),
+                            "Durée" to detail?.duration_ms?.let { "$it ms" },
+                            "TLS" to detail
+                                ?.takeIf { it.tls_version != null || it.tls_cipher != null }
+                                ?.let { listOfNotNull(it.tls_version, it.tls_cipher).joinToString(" · ") },
+                            "Hôte" to (detail?.host ?: req.host),
+                            "Referer" to (detail?.referer ?: req.referer),
+                            "Type MIME" to detail?.content_type,
+                            "Taille corps" to detail?.content_length?.let { "$it o" },
+                            "Taille réponse" to detail?.resp_size?.let { "$it o" },
+                            "Navigateur" to (detail?.ua_browser ?: req.ua_browser),
+                            "OS" to (detail?.ua_os ?: req.ua_os),
+                            "Appareil" to detail?.ua_device,
+                            "User-Agent" to (detail?.user_agent ?: req.user_agent),
+                        ).mapNotNull { (label, value) -> value?.let { label to it } },
+                    )
+                    detail?.headers?.takeIf { it.isNotEmpty() }?.let { headers ->
+                        DetailSection("En-têtes (${headers.size})") {
+                            headers.forEach { (k, v) ->
+                                Text(
+                                    "$k: $v",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = FontFamily.Monospace,
+                                )
+                            }
+                        }
+                    }
+                    detail?.body?.let { body ->
+                        DetailSection("Corps de la requête") {
+                            OutlinedCard {
+                                Text(
+                                    body,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    modifier = Modifier.padding(8.dp),
+                                )
+                            }
+                            if (detail.body_truncated > 0) {
+                                Text(
+                                    "Corps tronqué côté serveur (volumineux ou binaire).",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                    if (req.ip != null) {
+                        DetailSection("IP — ${req.ip}") {
+                            val sheet = state.requestIp
+                            val intel = if (sheet != null) intelText(sheet.intel) else rowIpText(req)
+                            if (intel.isNotBlank()) {
+                                Text(intel, style = MaterialTheme.typography.bodySmall)
+                            }
+                            sheet?.let { s ->
+                                Text(
+                                    "${fmtInt(s.total)} requêtes de cette IP",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = viewModel::closeRequest) { Text("Fermer") } },
+        dismissButton = {
+            if (state.requestIp != null) {
+                TextButton(onClick = viewModel::openIpFromRequest) { Text("Fiche IP complète") }
+            }
+        },
+    )
+}
+
+/** Paires « label — valeur » du détail, valeur sur la largeur restante. */
+@Composable
+private fun DetailLines(lines: List<Pair<String, String>>) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        lines.forEach { (label, value) ->
+            Row(Modifier.fillMaxWidth()) {
+                Text(
+                    label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.width(128.dp),
+                )
+                Text(
+                    value,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+/** Bloc du modal détail : séparateur, titre, contenu proprement dit. */
+@Composable
+private fun DetailSection(title: String, content: @Composable ColumnScope.() -> Unit) {
+    HorizontalDivider(Modifier.padding(top = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
+    Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
+}
+
+/** Source de la requête : sondes honeypot (traffic.*) ou access logs caddy (sites réels). */
+private fun sourceLabel(source: String): String = when (source) {
+    "honeypot" -> "honeypot (traffic.*)"
+    "caddy" -> "caddy (sites réels)"
+    else -> source
+}
+
+/** Résumé de l'enrichissement IP servi par /ti-api/ip (géo, ASN, PTR, AbuseIPDB). */
+private fun intelText(intel: TrafficIntel): String = listOfNotNull(
+    intel.country?.let { c -> if (intel.city != null) "$c — ${intel.city}" else c },
+    intel.as_org?.let { "AS${intel.asn ?: "?"} $it" },
+    intel.ptr,
+    intel.isp?.let { "FAI : $it" },
+    intel.abuse_confidence?.let { "AbuseIPDB : $it% (${fmtInt(intel.abuse_reports ?: 0)} signalements)" },
+    intel.abuse_usage,
+    intel.abuse_emails.firstOrNull()?.let { "signaler : $it" },
+).joinToString("\n")
+
+/** Enrichissement réduit embarqué dans la ligne (tant que la fiche IP charge). */
+private fun rowIpText(req: TrafficRequest): String = listOfNotNull(
+    req.country?.let { c -> if (req.city != null) "$c — ${req.city}" else c } ?: req.country_code,
+    req.as_org?.let { "AS${req.asn ?: "?"} $it" },
+).joinToString("\n")
 
 private fun fmtInt(n: Int): String = fr.zesit.admin.ui.kpi.fmtInt(n.toDouble())

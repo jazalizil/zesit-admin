@@ -192,4 +192,32 @@ data class TrafficIpSheet(
     val intel: TrafficIntel = TrafficIntel(),
     val total: Int,
     val requests: List<TrafficRequest> = emptyList(),
+    /** Bannie côté traffic-inspector (appliquée par Caddy, snippet ban_check). */
+    val banned: Boolean = false,
+)
+
+/** Une IP bannie (table `bans` de traffic-inspector). */
+@Serializable
+data class TrafficBan(
+    val ip: String,
+    val reason: String? = null,
+    val created_at: String,
+)
+
+/** `GET /ti-api/bans` : liste des IP bannies. */
+@Serializable
+data class TrafficBanList(
+    val total: Int = 0,
+    val generated_at: String = "",
+    val bans: List<TrafficBan> = emptyList(),
+)
+
+/** Réponse `POST /ti-api/bans` (le re-ban garde la date initiale côté serveur). */
+@Serializable
+data class TrafficBanAck(
+    val ok: Boolean = true,
+    val ip: String,
+    val reason: String? = null,
+    val banned: Boolean = true,
+    val created_at: String = "",
 )

@@ -3,16 +3,23 @@ package fr.zesit.admin.traffic
 import fr.zesit.admin.ntfy.createHttpClient
 import io.ktor.client.HttpClient
 import io.ktor.client.request.HttpRequestBuilder
+import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentType
 import io.ktor.http.encodeURLParameter
 import io.ktor.http.isSuccess
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 private val json = Json {
     ignoreUnknownKeys = true
@@ -135,4 +142,37 @@ internal class KtorTrafficApi(private val client: HttpClient) : TrafficApi {
             ),
             TrafficAlerts.serializer(),
         )
+
+    override suspend fun bans(baseUrl: String, token: String): TrafficBanList =
+        decode(
+            fetch(baseUrl, "/ti-api/bans", token, what = "Bans traffic"),
+            TrafficBanList.serializer(),
+        )
+
+    override suspend fun banIp(
+        baseUrl: String,
+        token: String,
+        ip: String,
+        reason: String?,
+    ): TrafficBanAck {
+        val body = buildJsonObject {
+            put("ip", ip)
+            if (!reason.isNullOrBlank()) put("reason", reason)
+        }.toString()
+        val response = client.post(url(baseUrl, "/ti-api/bans")) {
+            bearer(token)
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }
+        val ok = ensureOk(response, "Bannissement IP") ?: throw TrafficApiDisabledException()
+        return decode(ok, TrafficBanAck.serializer())
+    }
+
+    override suspend fun unbanIp(baseUrl: String, token: String, ip: String): Boolean {
+        val response = client.delete(url(baseUrl, "/ti-api/bans/${ip.encodeURLParameter()}")) {
+            bearer(token)
+        }
+        val ok = ensureOk(response, "Débannissement IP") ?: return false
+        return decode(ok, TrafficBanAck.serializer()).ok
+    }
 }

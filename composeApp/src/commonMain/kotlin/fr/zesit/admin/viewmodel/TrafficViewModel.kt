@@ -9,11 +9,17 @@ import fr.zesit.admin.traffic.TrafficApiException
 import fr.zesit.admin.traffic.TrafficHealth
 import fr.zesit.admin.traffic.TrafficIpSheet
 import fr.zesit.admin.traffic.TrafficQuery
+import fr.zesit.admin.traffic.TrafficRequest
+import fr.zesit.admin.traffic.TrafficRequestDetail
 import fr.zesit.admin.traffic.TrafficRequestList
 import fr.zesit.admin.traffic.TrafficAlerts
+import fr.zesit.admin.traffic.TrafficBanList
 import fr.zesit.admin.traffic.TrafficStatsEnvelope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,6 +43,18 @@ data class TrafficUiState(
     val suspiciousOnly: Boolean = false,
     val ipSheet: TrafficIpSheet? = null,
     val ipLoading: Boolean = false,
+    /** IP bannies (table bans de traffic-inspector) — coupées à la porte par Caddy. */
+    val bans: TrafficBanList? = null,
+    /** IP bannies/débannies en attente de réponse (bouton désactivé). */
+    val banBusyIps: Set<String> = emptySet(),
+    /** Ligne du journal/des alertes sélectionnée — ouvre le modal détail requête. */
+    val requestSheet: TrafficRequest? = null,
+    /** Détail brut de la requête sélectionnée (headers + body) — null tant que chargé, absent côté serveur ou en échec. */
+    val requestDetail: TrafficRequestDetail? = null,
+    /** Fiche IP de la requête sélectionnée — null si IP inconnue ou en échec. */
+    val requestIp: TrafficIpSheet? = null,
+    /** Chargement du détail et de la fiche IP de la requête sélectionnée. */
+    val requestLoading: Boolean = false,
     val loading: Boolean = false,
     val journalLoading: Boolean = false,
     val loadingMore: Boolean = false,
@@ -75,6 +93,7 @@ class TrafficViewModel(private val container: AppContainer) : ViewModel() {
 
     private var loadJob: Job? = null
     private var journalJob: Job? = null
+    private var requestJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -213,6 +232,118 @@ class TrafficViewModel(private val container: AppContainer) : ViewModel() {
         _uiState.value = _uiState.value.copy(ipSheet = null)
     }
 
+    /**
+     * Bannit une IP (fiche IP, carte des bannies) : coupée par Caddy à la
+     * porte de tous les sites qui importent le snippet ban_check (n'est plus
+     * capturée par le honeypot). La fiche ouverte et la liste suivent.
+     */
+    fun banIp(ip: String, reason: String? = null) {
+        val base = currentConfig ?: return
+        if (ip in _uiState.value.banBusyIps) return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(banBusyIps = _uiState.value.banBusyIps + ip)
+            try {
+                api.banIp(base.first, base.second, ip, reason?.takeIf { it.isNotBlank() })
+                val sheet = _uiState.value.ipSheet
+                _uiState.value = _uiState.value.copy(
+                    banBusyIps = _uiState.value.banBusyIps - ip,
+                    ipSheet = sheet?.takeIf { it.ip == ip }?.copy(banned = true) ?: sheet,
+                )
+                refreshBans(base)
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(banBusyIps = _uiState.value.banBusyIps - ip, error = friendly(e))
+            }
+        }
+    }
+
+    /** Débannit une IP — idempotent (404 = déjà débannie). */
+    fun unbanIp(ip: String) {
+        val base = currentConfig ?: return
+        if (ip in _uiState.value.banBusyIps) return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(banBusyIps = _uiState.value.banBusyIps + ip)
+            try {
+                api.unbanIp(base.first, base.second, ip)
+                val sheet = _uiState.value.ipSheet
+                _uiState.value = _uiState.value.copy(
+                    banBusyIps = _uiState.value.banBusyIps - ip,
+                    ipSheet = sheet?.takeIf { it.ip == ip }?.copy(banned = false) ?: sheet,
+                )
+                refreshBans(base)
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(banBusyIps = _uiState.value.banBusyIps - ip, error = friendly(e))
+            }
+        }
+    }
+
+    private suspend fun refreshBans(base: Pair<String, String>) {
+        try {
+            val bans = api.bans(base.first, base.second)
+            _uiState.value = _uiState.value.copy(bans = bans)
+        } catch (_: Exception) {
+            // best effort : le prochain refresh ramènera la liste
+        }
+    }
+
+    // --- Détail requête (modal) ---
+
+    /**
+     * Ouvre le modal détail d'une requête : charge en parallèle le détail brut
+     * (`/requests/<id>` : headers, body store) et la fiche IP (`/ip/<ip>`).
+     * Chaque appel est au mieux : le modal affiche d'emblée la ligne cliquée et
+     * se remplit au retour, sections absentes si l'API échoue.
+     */
+    fun openRequest(req: TrafficRequest) {
+        val base = currentConfig ?: return
+        requestJob?.cancel()
+        requestJob = viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(
+                requestSheet = req,
+                requestDetail = null,
+                requestIp = null,
+                requestLoading = true,
+            )
+            coroutineScope {
+                val detail = async { bestEffort { api.request(base.first, base.second, req.id) } }
+                val ip = async { bestEffort { req.ip?.let { api.ip(base.first, base.second, it, REQUEST_IP_LIMIT) } } }
+                _uiState.value = _uiState.value.copy(
+                    requestDetail = detail.await(),
+                    requestIp = ip.await(),
+                    requestLoading = false,
+                )
+            }
+        }
+    }
+
+    fun closeRequest() {
+        requestJob?.cancel()
+        _uiState.value = _uiState.value.copy(requestSheet = null, requestDetail = null, requestIp = null)
+    }
+
+    /**
+     * Ouvre la fiche IP complète (modal dédié) depuis le détail d'une requête,
+     * en réutilisant la fiche déjà chargée — le modal requête se referme.
+     */
+    fun openIpFromRequest() {
+        val sheet = _uiState.value.requestIp ?: return
+        requestJob?.cancel()
+        _uiState.value = _uiState.value.copy(
+            ipSheet = sheet,
+            requestSheet = null,
+            requestDetail = null,
+            requestIp = null,
+        )
+    }
+
+    /** Appel API au mieux : null en cas d'échec, mais laisse passer l'annulation. */
+    private suspend fun <T : Any> bestEffort(block: suspend () -> T?): T? = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
+
     fun clearError() {
         _uiState.value = _uiState.value.copy(error = null)
     }
@@ -256,6 +387,13 @@ class TrafficViewModel(private val container: AppContainer) : ViewModel() {
                     _uiState.value = _uiState.value.copy(alerts = alerts)
                 } catch (_: Exception) {
                     // best effort : les alertes se rechargeront au prochain refresh
+                }
+
+                try {
+                    val bans = api.bans(base.first, base.second)
+                    _uiState.value = _uiState.value.copy(bans = bans)
+                } catch (_: Exception) {
+                    // best effort : la liste des bannies se rechargera au prochain refresh
                 }
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(loading = false, error = friendly(e))
@@ -304,5 +442,8 @@ class TrafficViewModel(private val container: AppContainer) : ViewModel() {
 
     private companion object {
         const val PAGE_SIZE = 50
+
+        /** Requêtes récupérées sur la fiche IP embarquée du modal requête. */
+        const val REQUEST_IP_LIMIT = 10
     }
 }

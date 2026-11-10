@@ -448,21 +448,31 @@ private fun FindingsDialog(state: SecurityUiState, viewModel: SecurityViewModel)
                         modifier = Modifier.fillMaxWidth(),
                         colors = fieldColors(),
                     )
-                    if (state.detailLoading) {
-                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                    }
-                    Text(
-                        "${fmtInt(detail.findings.size)} / ${fmtInt(detail.total)} vulnérabilités",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    detail.findings.forEach { f -> FindingRow(f) }
-                    if (detail.findings.size < detail.total) {
-                        TextButton(onClick = viewModel::loadMoreDetail, enabled = !state.detailLoadingMore) {
-                            if (state.detailLoadingMore) {
-                                CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
-                            } else {
-                                Text("Charger plus")
+                    // Liste scrollable : jusqu'à 50 lignes par page (voire plus
+                    // après « Charger plus »), bornée à l'espace restant du
+                    // dialogue — filtres et recherche restent épinglés.
+                    Column(
+                        Modifier
+                            .weight(1f, fill = false)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        if (state.detailLoading) {
+                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        }
+                        Text(
+                            "${fmtInt(detail.findings.size)} / ${fmtInt(detail.total)} vulnérabilités",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        detail.findings.forEach { f -> FindingRow(f) }
+                        if (detail.findings.size < detail.total) {
+                            TextButton(onClick = viewModel::loadMoreDetail, enabled = !state.detailLoadingMore) {
+                                if (state.detailLoadingMore) {
+                                    CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                                } else {
+                                    Text("Charger plus")
+                                }
                             }
                         }
                     }

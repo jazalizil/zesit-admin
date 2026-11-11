@@ -1,13 +1,8 @@
 package fr.zesit.admin.ui.settings
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -25,16 +20,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import fr.zesit.admin.data.ThemeMode
 import fr.zesit.admin.viewmodel.NotificationsViewModel
 
 /**
  * Section Réglages — « expect » : l'agencement par plateforme vit dans
  * l'`actual` (desktop : desktopMain) ; l'agencement commun de référence est
- * [DefaultSettingsScreen].
+ * [DefaultSettingsScreen]. La ligne de réglage vit dans [SettingsRow].
  */
 @Composable
 expect fun SettingsScreen(
@@ -110,40 +102,6 @@ internal fun DefaultSettingsScreen(
             dismissButton = {
                 TextButton(onClick = { showResetDialog = false }) { Text("Annuler") }
             },
-        )
-    }
-}
-
-/** Cycle d'apparence : Système → Clair → Sombre → Système. */
-private fun nextThemeMode(mode: ThemeMode): ThemeMode =
-    ThemeMode.entries[(mode.ordinal + 1) % ThemeMode.entries.size]
-
-/** Ligne de réglage : libellé à gauche, valeur (ou action) à droite. */
-@Composable
-private fun SettingsRow(
-    label: String,
-    value: String,
-    valueColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-    onClick: (() -> Unit)? = null,
-) {
-    val rowModifier = if (onClick != null) {
-        Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 18.dp)
-    } else {
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 18.dp)
-    }
-    Row(modifier = rowModifier, verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = MaterialTheme.typography.bodyLarge)
-        Spacer(Modifier.weight(1f))
-        Text(
-            value,
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.Medium,
-            color = valueColor,
         )
     }
 }

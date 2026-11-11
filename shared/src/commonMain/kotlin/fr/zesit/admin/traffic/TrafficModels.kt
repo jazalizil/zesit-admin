@@ -31,6 +31,17 @@ data class TrafficTopUa(val ua: String, val c: Int)
 @Serializable
 data class TrafficTopHost(val host: String, val c: Int)
 
+/**
+ * `GET /ti-api/hosts` : hôtes distincts de la fenêtre (top 100 par compteur) —
+ * alimente la liste déroulante « Hôte » du journal.
+ */
+@Serializable
+data class TrafficHostList(
+    val total: Int = 0,
+    val generated_at: String = "",
+    val hosts: List<TrafficTopHost> = emptyList(),
+)
+
 @Serializable
 data class TrafficTopMethod(val method: String, val c: Int)
 

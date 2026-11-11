@@ -27,6 +27,8 @@ import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -43,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -551,15 +554,9 @@ private fun JournalTab(state: TrafficUiState, viewModel: TrafficViewModel) {
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
-                            value = state.host,
-                            onValueChange = viewModel::setHostFilter,
-                            placeholder = { Text("Hôte (ex. zesit.fr)") },
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.weight(1f),
-                            colors = fieldColors(),
-                        )
+                        // Hôte : liste déroulante des hôtes réellement vus dans
+                        // la fenêtre (/ti-api/hosts, top 100 par compteur).
+                        HostDropdown(state, viewModel, Modifier.weight(1f))
                         OutlinedTextField(
                             value = state.ip,
                             onValueChange = viewModel::setIpFilter,
@@ -646,6 +643,53 @@ private fun JournalTab(state: TrafficUiState, viewModel: TrafficViewModel) {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Liste déroulante « Hôte » : bouton (choix courant ou « Tous les hôtes ») et
+ * menu des hôtes de la fenêtre avec leur compteur de requêtes. L'entrée « Tous
+ * les hôtes » (et « Réinitialiser ») vide le filtre.
+ */
+@Composable
+private fun HostDropdown(state: TrafficUiState, viewModel: TrafficViewModel, modifier: Modifier = Modifier) {
+    val open = remember { mutableStateOf(false) }
+    Box(modifier) {
+        VariantOutlinedButton(
+            onClick = { open.value = true },
+            variant = OutlinedButtonVariant.ACCENT,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                state.host.ifBlank { "Tous les hôtes" },
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.width(6.dp))
+            Icon(Icons.Default.ExpandMore, contentDescription = null, modifier = Modifier.size(16.dp))
+        }
+        DropdownMenu(
+            expanded = open.value,
+            onDismissRequest = { open.value = false },
+        ) {
+            DropdownMenuItem(
+                text = { Text("Tous les hôtes") },
+                onClick = {
+                    open.value = false
+                    viewModel.setHostFilter("")
+                },
+            )
+            state.hosts?.hosts?.forEach { h ->
+                DropdownMenuItem(
+                    text = { Text("${h.host} (${fmtInt(h.c)})") },
+                    onClick = {
+                        open.value = false
+                        viewModel.setHostFilter(h.host)
+                    },
+                )
             }
         }
     }

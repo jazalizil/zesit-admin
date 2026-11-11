@@ -36,6 +36,9 @@ interface TrafficApi {
     /** Requêtes suspectes uniquement (scanners, injections, sondes de fichiers). */
     suspend fun alerts(baseUrl: String, token: String, hours: Double = 24.0, limit: Int = 100): TrafficAlerts
 
+    /** Hôtes distincts de la fenêtre (top 100) — liste déroulante Hôte du journal. */
+    suspend fun hosts(baseUrl: String, token: String, hours: Double = 24.0): TrafficHostList
+
     /** IP bannies (table `bans`) — appliquées par Caddy à la porte des sites (snippet ban_check). */
     suspend fun bans(baseUrl: String, token: String): TrafficBanList
 

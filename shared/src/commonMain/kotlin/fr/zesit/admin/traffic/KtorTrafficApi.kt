@@ -144,6 +144,12 @@ internal class KtorTrafficApi(private val client: HttpClient) : TrafficApi {
             TrafficAlerts.serializer(),
         )
 
+    override suspend fun hosts(baseUrl: String, token: String, hours: Double): TrafficHostList =
+        decode(
+            fetch(baseUrl, "/ti-api/hosts", token, mapOf("hours" to hours), "Hôtes traffic"),
+            TrafficHostList.serializer(),
+        )
+
     override suspend fun bans(baseUrl: String, token: String): TrafficBanList =
         decode(
             fetch(baseUrl, "/ti-api/bans", token, what = "Bans traffic"),

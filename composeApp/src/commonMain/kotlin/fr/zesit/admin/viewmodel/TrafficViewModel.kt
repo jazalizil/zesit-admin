@@ -14,6 +14,7 @@ import fr.zesit.admin.traffic.TrafficRequestDetail
 import fr.zesit.admin.traffic.TrafficRequestList
 import fr.zesit.admin.traffic.TrafficAlerts
 import fr.zesit.admin.traffic.TrafficBanList
+import fr.zesit.admin.traffic.TrafficHostList
 import fr.zesit.admin.traffic.TrafficStatsEnvelope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.FlowPreview
@@ -47,6 +48,8 @@ data class TrafficUiState(
     val status: String = "",
     /** Filtre hôte partiel, insensible à la casse — vide = tous. */
     val host: String = "",
+    /** Hôtes distincts de la fenêtre (liste déroulante « Hôte ») — best effort. */
+    val hosts: TrafficHostList? = null,
     /** Filtre IP exacte — vide = toutes. */
     val ip: String = "",
     /** Tri du journal (côté client, sur les lignes chargées) : <colonne>-asc|desc. */
@@ -349,6 +352,17 @@ class TrafficViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    /** Hôtes de la fenêtre pour la liste déroulante — best effort (endpoint
+     *  absent du serveur déployé tant que vibe/ban-ips n'est pas mergé). */
+    private suspend fun refreshHosts(base: Pair<String, String>) {
+        try {
+            val hosts = api.hosts(base.first, base.second, _uiState.value.hours)
+            _uiState.value = _uiState.value.copy(hosts = hosts)
+        } catch (_: Exception) {
+            // best effort : rechargée au prochain refresh
+        }
+    }
+
     private suspend fun refreshBans(base: Pair<String, String>) {
         try {
             val bans = api.bans(base.first, base.second)
@@ -468,6 +482,8 @@ class TrafficViewModel(private val container: AppContainer) : ViewModel() {
                 } catch (_: Exception) {
                     // best effort : la liste des bannies se rechargera au prochain refresh
                 }
+
+                refreshHosts(base)
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(loading = false, error = friendly(e))
             }
@@ -479,7 +495,9 @@ class TrafficViewModel(private val container: AppContainer) : ViewModel() {
      * première page) — sans toucher au reste du dashboard.
      */
     fun refreshJournal() {
+        val base = currentConfig ?: return
         loadJournal()
+        viewModelScope.launch { refreshHosts(base) }
     }
 
     private fun loadJournal() {

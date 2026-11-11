@@ -1,5 +1,6 @@
 package fr.zesit.admin.ui.traffic
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +21,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -489,59 +493,110 @@ private val COL_SOURCE = 74.dp
 private fun JournalTab(state: TrafficUiState, viewModel: TrafficViewModel) {
     OutlinedCard {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = state.search,
-                    onValueChange = viewModel::setSearch,
-                    placeholder = { Text("Rechercher (path, IP, UA…)") },
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.weight(1f),
-                    colors = fieldColors(),
-                )
-                OutlinedTextField(
-                    value = state.method,
-                    onValueChange = viewModel::setMethodFilter,
-                    placeholder = { Text("Méthode (GET…)") },
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.width(130.dp),
-                    colors = fieldColors(),
-                )
-                OutlinedTextField(
-                    value = state.status,
-                    onValueChange = viewModel::setStatusFilter,
-                    placeholder = { Text("Statut") },
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.width(88.dp),
-                    colors = fieldColors(),
-                )
+            // Section Filtres : repliée par défaut — le bouton porte le
+            // nombre de filtres actifs, qui restent appliqués une fois repliés.
+            val filtersOpen = rememberSaveable { mutableStateOf(false) }
+            val activeFilters = countActiveJournalFilters(state)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                VariantOutlinedButton(
+                    onClick = { filtersOpen.value = !filtersOpen.value },
+                    variant = OutlinedButtonVariant.ACCENT,
+                ) {
+                    Icon(Icons.Default.FilterList, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (activeFilters > 0) "Filtres · $activeFilters" else "Filtres")
+                    Spacer(Modifier.width(6.dp))
+                    Icon(
+                        if (filtersOpen.value) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
                 if (state.journalLoading) {
                     CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = state.suspiciousOnly,
-                    onClick = { viewModel.setSuspiciousOnly(!state.suspiciousOnly) },
-                    label = { Text("Suspectes") },
-                )
-                FilterChip(
-                    selected = state.source == null,
-                    onClick = { viewModel.setSource(null) },
-                    label = { Text("Toutes sources") },
-                )
-                FilterChip(
-                    selected = state.source == "honeypot",
-                    onClick = { viewModel.setSource("honeypot") },
-                    label = { Text("honeypot") },
-                )
-                FilterChip(
-                    selected = state.source == "caddy",
-                    onClick = { viewModel.setSource("caddy") },
-                    label = { Text("caddy") },
-                )
+            Column(Modifier.animateContentSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (filtersOpen.value) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = state.search,
+                            onValueChange = viewModel::setSearch,
+                            placeholder = { Text("Rechercher (path, IP, UA…)") },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f),
+                            colors = fieldColors(),
+                        )
+                        OutlinedTextField(
+                            value = state.method,
+                            onValueChange = viewModel::setMethodFilter,
+                            placeholder = { Text("Méthode (GET…)") },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.width(130.dp),
+                            colors = fieldColors(),
+                        )
+                        OutlinedTextField(
+                            value = state.status,
+                            onValueChange = viewModel::setStatusFilter,
+                            placeholder = { Text("Statut") },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.width(88.dp),
+                            colors = fieldColors(),
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = state.host,
+                            onValueChange = viewModel::setHostFilter,
+                            placeholder = { Text("Hôte (ex. zesit.fr)") },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f),
+                            colors = fieldColors(),
+                        )
+                        OutlinedTextField(
+                            value = state.ip,
+                            onValueChange = viewModel::setIpFilter,
+                            placeholder = { Text("IP") },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.width(150.dp),
+                            colors = fieldColors(),
+                        )
+                        VariantOutlinedButton(
+                            onClick = viewModel::resetJournalFilters,
+                            enabled = activeFilters > 0,
+                            variant = OutlinedButtonVariant.DANGER,
+                        ) {
+                            Text("Réinitialiser")
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = state.suspiciousOnly,
+                            onClick = { viewModel.setSuspiciousOnly(!state.suspiciousOnly) },
+                            label = { Text("Suspectes") },
+                        )
+                        FilterChip(
+                            selected = state.source == null,
+                            onClick = { viewModel.setSource(null) },
+                            label = { Text("Toutes sources") },
+                        )
+                        FilterChip(
+                            selected = state.source == "honeypot",
+                            onClick = { viewModel.setSource("honeypot") },
+                            label = { Text("honeypot") },
+                        )
+                        FilterChip(
+                            selected = state.source == "caddy",
+                            onClick = { viewModel.setSource("caddy") },
+                            label = { Text("caddy") },
+                        )
+                    }
+                }
             }
             state.journal?.let { journal ->
                 Text(
@@ -693,6 +748,20 @@ private fun sortedRequests(list: List<TrafficRequest>, sort: String): List<Traff
     }
     return if (desc) sorted.asReversed() else sorted
 }
+
+/**
+ * Nombre de filtres actifs du journal : badge du bouton « Filtres », les
+ * filtres restent appliqués même quand la section est repliée.
+ */
+private fun countActiveJournalFilters(st: TrafficUiState): Int = listOf(
+    st.search.isNotBlank(),
+    st.method.isNotBlank(),
+    st.status.isNotBlank(),
+    st.host.isNotBlank(),
+    st.ip.isNotBlank(),
+    st.source != null,
+    st.suspiciousOnly,
+).count { it }
 
 /** Ligne du journal/des alertes — cliquable vers le modal détail requête ([RequestSheetDialog]). */
 @Composable

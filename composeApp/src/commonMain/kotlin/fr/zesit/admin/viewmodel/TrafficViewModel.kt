@@ -45,6 +45,10 @@ data class TrafficUiState(
     val method: String = "",
     /** Filtre statut HTTP exact (200, 404, …) — vide = tous. */
     val status: String = "",
+    /** Filtre hôte partiel, insensible à la casse — vide = tous. */
+    val host: String = "",
+    /** Filtre IP exacte — vide = toutes. */
+    val ip: String = "",
     /** Tri du journal (côté client, sur les lignes chargées) : <colonne>-asc|desc. */
     val journalSort: String = "ts-desc",
     val ipSheet: TrafficIpSheet? = null,
@@ -101,16 +105,18 @@ class TrafficViewModel(private val container: AppContainer) : ViewModel() {
         val suspiciousOnly: Boolean,
         val method: String,
         val status: String,
+        val host: String,
+        val ip: String,
     )
 
     /** Pipeline des filtres du journal (recherche débouncée). */
-    private val journalFilters = MutableStateFlow(JournalFilters("", null, false, "", ""))
+    private val journalFilters = MutableStateFlow(JournalFilters("", null, false, "", "", "", ""))
 
     /** Applique les filtres courants de l'état au pipeline (rechargement débouncé). */
     private fun pushJournalFilters() {
         val st = _uiState.value
         journalFilters.value = JournalFilters(
-            st.search, st.source, st.suspiciousOnly, st.method, st.status,
+            st.search, st.source, st.suspiciousOnly, st.method, st.status, st.host, st.ip,
         )
     }
 
@@ -217,6 +223,27 @@ class TrafficViewModel(private val container: AppContainer) : ViewModel() {
         pushJournalFilters()
     }
 
+    fun setHostFilter(host: String) {
+        if (_uiState.value.host == host) return
+        _uiState.value = _uiState.value.copy(host = host)
+        pushJournalFilters()
+    }
+
+    fun setIpFilter(ip: String) {
+        if (_uiState.value.ip == ip) return
+        _uiState.value = _uiState.value.copy(ip = ip)
+        pushJournalFilters()
+    }
+
+    /** Efface tous les filtres du journal (un seul rechargement débouncé). */
+    fun resetJournalFilters() {
+        _uiState.value = _uiState.value.copy(
+            search = "", source = null, suspiciousOnly = false,
+            method = "", status = "", host = "", ip = "",
+        )
+        pushJournalFilters()
+    }
+
     /**
      * Tri du journal : purement client — les lignes chargées sont réordonnées,
      * aucun appel réseau (le serveur pagine toujours en id décroissant).
@@ -237,11 +264,12 @@ class TrafficViewModel(private val container: AppContainer) : ViewModel() {
                     hours = _uiState.value.hours,
                     limit = PAGE_SIZE,
                     offset = journal.requests.size,
-                    ip = null,
+                    ip = _uiState.value.ip.trim().ifBlank { null },
                     method = _uiState.value.method.trim().ifBlank { null }?.uppercase(),
                     source = _uiState.value.source,
                     suspicious = if (_uiState.value.suspiciousOnly) 1 else null,
                     status = _uiState.value.status.trim().toIntOrNull(),
+                    host = _uiState.value.host.trim().ifBlank { null },
                     search = _uiState.value.search.ifBlank { null },
                 )
                 val more = api.requests(base.first, base.second, query)
@@ -456,11 +484,12 @@ class TrafficViewModel(private val container: AppContainer) : ViewModel() {
                     hours = _uiState.value.hours,
                     limit = PAGE_SIZE,
                     offset = 0,
-                    ip = null,
+                    ip = _uiState.value.ip.trim().ifBlank { null },
                     method = _uiState.value.method.trim().ifBlank { null }?.uppercase(),
                     source = _uiState.value.source,
                     suspicious = if (_uiState.value.suspiciousOnly) 1 else null,
                     status = _uiState.value.status.trim().toIntOrNull(),
+                    host = _uiState.value.host.trim().ifBlank { null },
                     search = _uiState.value.search.ifBlank { null },
                 )
                 val list = api.requests(base.first, base.second, query)

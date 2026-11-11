@@ -57,6 +57,8 @@ data class TrafficQuery(
     val source: String? = null,
     val suspicious: Int? = null,
     val status: Int? = null,
+    /** Filtre hôte partiel, insensible à la casse (côté serveur). */
+    val host: String? = null,
     /** Recherche plein-texte (path, query, UA, hôte, IP). */
     val search: String? = null,
 )

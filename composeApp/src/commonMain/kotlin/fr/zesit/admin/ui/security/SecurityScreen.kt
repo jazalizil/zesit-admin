@@ -233,13 +233,21 @@ private fun HealthBar(state: SecurityUiState, viewModel: SecurityViewModel) {
 @Composable
 private fun TotalsCards(state: SecurityUiState) {
     val summary = state.summary ?: return
-    val totals = summary.totals
-    val imagesError = summary.images.count { it.status == "error" }
+    // Cartes alignées sur les « Images en ligne » : les statiques du
+    // résumé agrègent aussi l'historique des images retirées (`active=false`
+    // dont les CVE d'un ancien scan), on recompte sur les images actives du
+    // dernier cycle — les cartes reflètent exactement la liste affichée.
+    val online = summary.images.filter { it.active }
+    val imagesError = online.count { it.status == "error" }
     val cards = listOf(
-        Triple("Vulnérabilités", summary.total, "Toutes les images scannées"),
-        Triple("Critiques", totals["CRITICAL"] ?: 0, "À corriger en priorité"),
-        Triple("Hautes", totals["HIGH"] ?: 0, "Risque élevé"),
-        Triple("Images suivies", summary.images.size, if (imagesError > 0) "$imagesError en échec de scan" else "Aucune erreur de scan"),
+        Triple("Vulnérabilités", online.sumOf { it.total }, "Images en ligne du dernier scan"),
+        Triple("Critiques", online.sumOf { it.counts["CRITICAL"] ?: 0 }, "À corriger en priorité"),
+        Triple("Hautes", online.sumOf { it.counts["HIGH"] ?: 0 }, "Risque élevé"),
+        Triple(
+            "Images en ligne",
+            online.size,
+            if (imagesError > 0) "$imagesError en échec de scan" else "Aucune erreur de scan",
+        ),
     )
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         cards.forEach { (label, value, caption) ->

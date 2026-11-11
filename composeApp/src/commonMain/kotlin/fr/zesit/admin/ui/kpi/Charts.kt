@@ -16,6 +16,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -25,8 +29,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -83,6 +90,18 @@ internal fun DefaultChartLegend(items: List<Pair<String, Color>>, modifier: Modi
  * 1–2 lignes, axes Y gradués (nice steps), labels X, ligne zéro, référence
  * verticale optionnelle. Toutes les séries sont alignées sur [xLabels].
  *
+ * Interaction : survol (desktop) ou appui/glissement (tactile) sur la zone de
+ * tracé → bande verticale + infobulle (label exact + valeur des séries) —
+ * les labels X étant sous-échantillonnés pour éviter le chevauchement, elle
+ * donne le point précis sous le curseur.
+ *
+ * - [valueFormat] met en forme les graduations Y et les valeurs de l'infobulle
+ *   (défaut : compact euro, [fmtAxisEuro] — passer [fmtAxisNum] pour des
+ *   comptes : requêtes, bouteilles…) ;
+ * - [tooltipLabels] remplace le libellé de l'infobulle quand les abscisses
+ *   sont abrégées (défaut : [xLabels] tel quel) ;
+ * - [seriesNames] nomme les séries dans l'infobulle (barres puis lignes).
+ *
  * « expect » : le rendu par plateforme vit dans l'`actual` (desktop :
  * desktopMain) ; l'implémentation commune de référence est [DefaultChart].
  */
@@ -96,7 +115,14 @@ internal expect fun Chart(
     refIndex: Int? = null,
     refLabel: String? = null,
     zeroColor: Color = ChartZeroSlate,
+    valueFormat: (Double) -> String = { fmtAxisEuro(it) },
+    tooltipLabels: List<String> = emptyList(),
+    seriesNames: List<String> = emptyList(),
 )
+
+/** Marges gauche (graduations) et droite du tracé — partagées draw/pointer. */
+internal val ChartLeftMargin = 52.dp
+internal val ChartRightMargin = 10.dp
 
 @OptIn(ExperimentalTextApi::class)
 @Composable
@@ -109,21 +135,64 @@ internal fun DefaultChart(
     refIndex: Int? = null,
     refLabel: String? = null,
     zeroColor: Color = ChartZeroSlate,
+    valueFormat: (Double) -> String = { fmtAxisEuro(it) },
+    tooltipLabels: List<String> = emptyList(),
+    seriesNames: List<String> = emptyList(),
 ) {
     val textMeasurer = rememberTextMeasurer()
     val labelStyle = MaterialTheme.typography.labelSmall
+    val tipTitleStyle = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
     val gridColor = MaterialTheme.colorScheme.outlineVariant
     val axisTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+    // Encart infobulle : fond surface + bordure, texte onSurface.
+    val tipBg = MaterialTheme.colorScheme.surface
+    val tipBorder = MaterialTheme.colorScheme.outline
+    val tipText = MaterialTheme.colorScheme.onSurface
+    // Index Survolé (null = rien) : écrit par pointerInput, lu par le Canvas.
+    val hover = remember { mutableStateOf<Int?>(null) }
 
-    Canvas(modifier = modifier.fillMaxWidth().height(height)) {
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+            .pointerInput(xLabels.size) {
+                val count = xLabels.size
+                if (count == 0) return@pointerInput
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        // Exit = la souris quitte le tracé (desktop) ou le
+                        // doigt se lève (tactile) : l'infobulle disparaît.
+                        if (event.type == PointerEventType.Exit) {
+                            hover.value = null
+                            continue
+                        }
+                        val p = event.changes.firstOrNull()?.position ?: continue
+                        val leftPx = ChartLeftMargin.toPx()
+                        val plotW = size.width - leftPx - ChartRightMargin.toPx()
+                        if (plotW <= 0f) {
+                            hover.value = null
+                            continue
+                        }
+                        // Slot sous le curseur (calculé à chaque événement : la
+                        // largeur peut changer au redimensionnement).
+                        hover.value = if (p.x >= leftPx && p.x <= leftPx + plotW) {
+                            ((p.x - leftPx) / (plotW / count)).toInt().coerceIn(0, count - 1)
+                        } else {
+                            null
+                        }
+                    }
+                }
+            },
+    ) {
         val count = xLabels.size
         if (count == 0) return@Canvas
         val allSeries = (bars + lines).flatMap { it.values }
         if (allSeries.isEmpty()) return@Canvas
 
-        val left = 52.dp.toPx()
+        val left = ChartLeftMargin.toPx()
         val top = 18.dp.toPx()
-        val right = 10.dp.toPx()
+        val right = ChartRightMargin.toPx()
         val bottomPad = 24.dp.toPx()
         val plotW = size.width - left - right
         val plotH = size.height - top - bottomPad
@@ -151,7 +220,7 @@ internal fun DefaultChart(
         while (tick <= hi + 1e-9) {
             val y = yFor(tick)
             drawLine(gridColor, Offset(left, y), Offset(size.width - right, y), strokeWidth = 1f)
-            val label = textMeasurer.measure(fmtAxisEuro(tick), labelStyle)
+            val label = textMeasurer.measure(valueFormat(tick), labelStyle)
             drawText(
                 label,
                 color = axisTextColor,
@@ -250,6 +319,76 @@ internal fun DefaultChart(
                         top - 14.dp.toPx(),
                     ),
                 )
+            }
+        }
+
+        // Infobulle : bande du slot survolé + encart (label exact + valeurs).
+        val hoverIdx = hover.value
+        if (hoverIdx != null && hoverIdx in xLabels.indices) {
+            val slotW = plotW / count
+            drawRect(
+                color = axisTextColor.copy(alpha = 0.06f),
+                topLeft = Offset(left + slotW * hoverIdx, top),
+                size = Size(slotW, plotH),
+            )
+            drawLine(
+                color = axisTextColor.copy(alpha = 0.35f),
+                start = Offset(xFor(hoverIdx), top),
+                end = Offset(xFor(hoverIdx), top + plotH),
+                strokeWidth = 1f,
+            )
+            // Lignes de l'encart : titre (libellé exact du point) puis une par série.
+            val title = tooltipLabels.getOrNull(hoverIdx)?.takeIf { it.isNotBlank() } ?: xLabels[hoverIdx]
+            val titleLayout = textMeasurer.measure(title, tipTitleStyle)
+            val rows = (bars + lines).mapIndexedNotNull { s, series ->
+                val v = series.values.getOrNull(hoverIdx) ?: return@mapIndexedNotNull null
+                val name = seriesNames.getOrNull(s)?.takeIf { it.isNotBlank() }
+                textMeasurer.measure(
+                    if (name != null) "$name : ${valueFormat(v)}" else valueFormat(v),
+                    labelStyle,
+                ) to series.color
+            }
+            val padTip = 8.dp.toPx()
+            val swatch = 8.dp.toPx()
+            val gap = 6.dp.toPx()
+            val contentW = max(
+                titleLayout.size.width.toFloat(),
+                rows.maxOfOrNull { it.first.size.width + swatch + gap } ?: 0f,
+            )
+            val boxW = contentW + 2 * padTip
+            val boxH = titleLayout.size.height +
+                (if (rows.isEmpty()) 0f else 4.dp.toPx()) +
+                rows.map { it.first.size.height + 3.dp.toPx() }.sum() + 2 * padTip
+            val bx = (xFor(hoverIdx) - boxW / 2f).coerceIn(left, (size.width - right - boxW).coerceAtLeast(left))
+            val ty = top + 4.dp.toPx()
+            drawRoundRect(
+                color = tipBg,
+                topLeft = Offset(bx, ty),
+                size = Size(boxW, boxH),
+                cornerRadius = CornerRadius(6f, 6f),
+            )
+            drawRoundRect(
+                color = tipBorder,
+                topLeft = Offset(bx, ty),
+                size = Size(boxW, boxH),
+                cornerRadius = CornerRadius(6f, 6f),
+                style = Stroke(1f),
+            )
+            drawText(titleLayout, color = tipText, topLeft = Offset(bx + padTip, ty + padTip))
+            var ry = ty + padTip + titleLayout.size.height + 4.dp.toPx()
+            rows.forEach { (rowLayout, rowColor) ->
+                drawRoundRect(
+                    color = rowColor,
+                    topLeft = Offset(bx + padTip, ry + (rowLayout.size.height - swatch) / 2f),
+                    size = Size(swatch, swatch),
+                    cornerRadius = CornerRadius(2f, 2f),
+                )
+                drawText(
+                    rowLayout,
+                    color = tipText,
+                    topLeft = Offset(bx + padTip + swatch + gap, ry),
+                )
+                ry += rowLayout.size.height + 3.dp.toPx()
             }
         }
     }

@@ -70,7 +70,10 @@ internal actual fun Chart(
     refIndex: Int?,
     refLabel: String?,
     zeroColor: Color,
-) = DefaultChart(xLabels, bars, lines, modifier, height, refIndex, refLabel, zeroColor)
+    valueFormat: (Double) -> String,
+    tooltipLabels: List<String>,
+    seriesNames: List<String>,
+) = DefaultChart(xLabels, bars, lines, modifier, height, refIndex, refLabel, zeroColor, valueFormat, tooltipLabels, seriesNames)
 
 @Composable
 internal actual fun ChartCard(

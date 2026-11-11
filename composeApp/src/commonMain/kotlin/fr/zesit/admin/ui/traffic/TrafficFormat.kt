@@ -34,3 +34,26 @@ internal fun rowIpText(req: TrafficRequest): String = listOfNotNull(
     req.country?.let { c -> if (req.city != null) "$c — ${req.city}" else c } ?: req.country_code,
     req.as_org?.let { "AS${req.asn ?: "?"} $it" },
 ).joinToString("\n")
+
+/**
+ * Abscisse de la timeline : « 2025-06-01T12 » → « 01/06 12h » (jour/mois +
+ * heure). La fenêtre couvre plusieurs jours (7j/tout) : l'heure seule est
+ * ambiguë, la date seule perd l'heure — les deux, compact.
+ */
+internal fun fmtTimelineHour(h: String): String {
+    val date = h.substringBefore("T")
+    val hour = h.substringAfter("T", "00").padStart(2, '0')
+    val parts = date.split("-")
+    if (parts.size != 3) return h
+    return "${parts[2]}/${parts[1]} ${hour}h"
+}
+
+/** Infobulle de la timeline : « 2025-06-01T12 » → « 01/06/2025 à 12h » (date complète). */
+internal fun fmtTimelineHourFull(h: String): String {
+    val date = h.substringBefore("T")
+    val hour = h.substringAfter("T", "00").padStart(2, '0')
+    val parts = date.split("-")
+    if (parts.size != 3) return h
+    val (year, month, day) = parts
+    return "$day/$month/$year à ${hour}h"
+}

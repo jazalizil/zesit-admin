@@ -7,7 +7,8 @@ import androidx.compose.ui.unit.Dp
 
 /**
  * Variante desktop du graphique Canvas : délègue pour l'instant à
- * [DefaultChart]. Remplacer ce corps pour un rendu desktop dédié.
+ * [DefaultChart] (bande + infobulle au survol). Remplacer ce corps pour un
+ * rendu desktop dédié.
  */
 @Composable
 internal actual fun Chart(
@@ -19,4 +20,7 @@ internal actual fun Chart(
     refIndex: Int?,
     refLabel: String?,
     zeroColor: Color,
-) = DefaultChart(xLabels, bars, lines, modifier, height, refIndex, refLabel, zeroColor)
+    valueFormat: (Double) -> String,
+    tooltipLabels: List<String>,
+    seriesNames: List<String>,
+) = DefaultChart(xLabels, bars, lines, modifier, height, refIndex, refLabel, zeroColor, valueFormat, tooltipLabels, seriesNames)

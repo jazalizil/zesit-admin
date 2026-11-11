@@ -512,6 +512,9 @@ private fun JournalTab(state: TrafficUiState, viewModel: TrafficViewModel) {
                         modifier = Modifier.size(16.dp),
                     )
                 }
+                IconButton(onClick = viewModel::refreshJournal, enabled = !state.journalLoading) {
+                    Icon(Icons.Default.Refresh, contentDescription = "Rafraîchir le journal")
+                }
                 if (state.journalLoading) {
                     CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                 }

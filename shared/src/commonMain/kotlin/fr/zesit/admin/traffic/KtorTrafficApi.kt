@@ -104,6 +104,7 @@ internal class KtorTrafficApi(private val client: HttpClient) : TrafficApi {
             query.source?.let { put("source", it) }
             query.suspicious?.let { put("suspicious", it) }
             query.status?.let { put("status", it) }
+            query.host?.let { put("host", it) }
             query.search?.let { put("search", it) }
         }
         return decode(

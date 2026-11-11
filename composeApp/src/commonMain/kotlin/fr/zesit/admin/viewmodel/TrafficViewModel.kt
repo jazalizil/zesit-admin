@@ -474,6 +474,14 @@ class TrafficViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    /**
+     * Rafraîchit le journal en rejouant les filtres courants (retour à la
+     * première page) — sans toucher au reste du dashboard.
+     */
+    fun refreshJournal() {
+        loadJournal()
+    }
+
     private fun loadJournal() {
         val base = currentConfig ?: return
         journalJob?.cancel()

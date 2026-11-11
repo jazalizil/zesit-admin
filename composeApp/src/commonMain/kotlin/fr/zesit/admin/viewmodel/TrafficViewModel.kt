@@ -60,6 +60,8 @@ data class TrafficUiState(
     val bans: TrafficBanList? = null,
     /** Page courante de l'onglet Alertes (pagination côté client, 0-based). */
     val alertsPage: Int = 0,
+    /** Page courante de la carte « IP bannies » (pagination côté client, 0-based). */
+    val bansPage: Int = 0,
     /** Bannissement groupé des IP des alertes en cours (« Tout bannir »). */
     val banAllBusy: Boolean = false,
     /** Progression du bannissement groupé : IP traitées / IP à bannir. */
@@ -396,9 +398,17 @@ class TrafficViewModel(private val container: AppContainer) : ViewModel() {
     /** Page de l'onglet Alertes (0-based), bornée aux pages réellement chargées. */
     fun setAlertsPage(page: Int) {
         val loaded = _uiState.value.alerts?.requests?.size ?: 0
-        val clamped = page.coerceIn(0, (alertPageCount(loaded, ALERTS_PAGE_SIZE) - 1).coerceAtLeast(0))
+        val clamped = page.coerceIn(0, (pageCount(loaded, ALERTS_PAGE_SIZE) - 1).coerceAtLeast(0))
         if (_uiState.value.alertsPage == clamped) return
         _uiState.value = _uiState.value.copy(alertsPage = clamped)
+    }
+
+    /** Page de la carte « IP bannies » (0-based), bornée aux pages présentes. */
+    fun setBansPage(page: Int) {
+        val loaded = _uiState.value.bans?.bans?.size ?: 0
+        val clamped = page.coerceIn(0, (pageCount(loaded, BANS_PAGE_SIZE) - 1).coerceAtLeast(0))
+        if (_uiState.value.bansPage == clamped) return
+        _uiState.value = _uiState.value.copy(bansPage = clamped)
     }
 
     /** Hôtes de la fenêtre pour la liste déroulante — best effort (endpoint
@@ -527,7 +537,7 @@ class TrafficViewModel(private val container: AppContainer) : ViewModel() {
 
                 try {
                     val bans = api.bans(base.first, base.second)
-                    _uiState.value = _uiState.value.copy(bans = bans)
+                    _uiState.value = _uiState.value.copy(bans = bans, bansPage = 0)
                 } catch (_: Exception) {
                     // best effort : la liste des bannies se rechargera au prochain refresh
                 }
@@ -608,6 +618,9 @@ class TrafficViewModel(private val container: AppContainer) : ViewModel() {
 /** Taille de page de l'onglet Alertes (découpe côté client des lignes chargées). */
 internal const val ALERTS_PAGE_SIZE = 20
 
+/** Taille de page de la carte « IP bannies » de l'onglet Analyse. */
+internal const val BANS_PAGE_SIZE = 15
+
 /**
  * IP bannissables des alertes chargées (« Tout bannir ») : distinctes, non
  * nulles, pas déjà bannies — dans l'ordre de première apparition.
@@ -618,10 +631,10 @@ internal fun bannableAlertIps(requests: List<TrafficRequest>, banned: Set<String
     return seen.toList()
 }
 
-/** Nombre de pages de la pagination des alertes (0 ligne → 0 page). */
-internal fun alertPageCount(loaded: Int, pageSize: Int): Int =
+/** Nombre de pages d'une liste paginée côté client (0 ligne → 0 page). */
+internal fun pageCount(loaded: Int, pageSize: Int): Int =
     if (pageSize <= 0 || loaded <= 0) 0 else (loaded + pageSize - 1) / pageSize
 
 /** Lignes de la page demandée (0-based) — vide si hors bornes. */
-internal fun alertPageSlice(requests: List<TrafficRequest>, page: Int, pageSize: Int): List<TrafficRequest> =
-    if (page < 0 || pageSize <= 0) emptyList() else requests.drop(page * pageSize).take(pageSize)
+internal fun <T> pageSlice(items: List<T>, page: Int, pageSize: Int): List<T> =
+    if (page < 0 || pageSize <= 0) emptyList() else items.drop(page * pageSize).take(pageSize)

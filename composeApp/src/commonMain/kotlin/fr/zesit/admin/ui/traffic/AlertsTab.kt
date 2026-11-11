@@ -12,14 +12,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
@@ -40,8 +37,8 @@ import fr.zesit.admin.ui.common.VariantOutlinedButton
 import fr.zesit.admin.viewmodel.ALERTS_PAGE_SIZE
 import fr.zesit.admin.viewmodel.TrafficUiState
 import fr.zesit.admin.viewmodel.TrafficViewModel
-import fr.zesit.admin.viewmodel.alertPageCount
-import fr.zesit.admin.viewmodel.alertPageSlice
+import fr.zesit.admin.viewmodel.pageCount
+import fr.zesit.admin.viewmodel.pageSlice
 import fr.zesit.admin.viewmodel.bannableAlertIps
 
 /**
@@ -112,25 +109,13 @@ internal fun AlertsTab(
                     Text("Raison", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(COL_REASON))
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                val pages = alertPageCount(alerts.requests.size, ALERTS_PAGE_SIZE)
+                val pages = pageCount(alerts.requests.size, ALERTS_PAGE_SIZE)
                 val page = state.alertsPage.coerceIn(0, (pages - 1).coerceAtLeast(0))
-                alertPageSlice(alerts.requests, page, ALERTS_PAGE_SIZE).forEach { req ->
+                pageSlice(alerts.requests, page, ALERTS_PAGE_SIZE).forEach { req ->
                     AlertRow(req, banned = req.ip != null && req.ip in bannedIps, onClick = viewModel::openRequest)
                 }
                 // Pagination : découpe côté client des lignes chargées.
-                Row(
-                    modifier = Modifier.align(Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    IconButton(enabled = page > 0, onClick = { viewModel.setAlertsPage(page - 1) }) {
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Page précédente")
-                    }
-                    Text("Page ${page + 1} / $pages", style = MaterialTheme.typography.labelMedium)
-                    IconButton(enabled = page < pages - 1, onClick = { viewModel.setAlertsPage(page + 1) }) {
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Page suivante")
-                    }
-                }
+                PagerFooter(page, pages, viewModel::setAlertsPage, Modifier.align(Alignment.CenterHorizontally))
             }
         }
     }

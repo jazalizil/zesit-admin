@@ -58,6 +58,13 @@ data class TrafficUiState(
     val ipLoading: Boolean = false,
     /** IP bannies (table bans de traffic-inspector) — coupées à la porte par Caddy. */
     val bans: TrafficBanList? = null,
+    /** Page courante de l'onglet Alertes (pagination côté client, 0-based). */
+    val alertsPage: Int = 0,
+    /** Bannissement groupé des IP des alertes en cours (« Tout bannir »). */
+    val banAllBusy: Boolean = false,
+    /** Progression du bannissement groupé : IP traitées / IP à bannir. */
+    val banAllDone: Int = 0,
+    val banAllTotal: Int = 0,
     /** IP bannies/débannies en attente de réponse (bouton désactivé). */
     val banBusyIps: Set<String> = emptySet(),
     /** Ligne du journal/des alertes sélectionnée — ouvre le modal détail requête. */
@@ -352,6 +359,48 @@ class TrafficViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    /**
+     * Bannit toutes les IP bannissables des alertes chargées (distinctes, non
+     * déjà bannies) — coupées par Caddy à la porte des sites, raisons
+     * « Requête suspecte ». Best effort par IP : les échecs sont comptés dans
+     * l'erreur, la liste des bannies est rafraîchie à la fin.
+     */
+    fun banAllAlertIps() {
+        val base = currentConfig ?: return
+        val st = _uiState.value
+        if (st.banAllBusy) return
+        val banned = st.bans?.bans?.mapTo(mutableSetOf()) { it.ip } ?: emptySet()
+        val ips = bannableAlertIps(st.alerts?.requests.orEmpty(), banned)
+        if (ips.isEmpty()) return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(banAllBusy = true, banAllDone = 0, banAllTotal = ips.size)
+            var failed = 0
+            ips.forEachIndexed { i, ip ->
+                try {
+                    api.banIp(base.first, base.second, ip, BAN_ALL_REASON)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    failed++
+                }
+                _uiState.value = _uiState.value.copy(banAllDone = i + 1)
+            }
+            refreshBans(base)
+            _uiState.value = _uiState.value.copy(banAllBusy = false)
+            if (failed > 0) {
+                _uiState.value = _uiState.value.copy(error = "$failed bannissement(s) en échec — voir la carte « IP bannies » et relancer au besoin.")
+            }
+        }
+    }
+
+    /** Page de l'onglet Alertes (0-based), bornée aux pages réellement chargées. */
+    fun setAlertsPage(page: Int) {
+        val loaded = _uiState.value.alerts?.requests?.size ?: 0
+        val clamped = page.coerceIn(0, (alertPageCount(loaded, ALERTS_PAGE_SIZE) - 1).coerceAtLeast(0))
+        if (_uiState.value.alertsPage == clamped) return
+        _uiState.value = _uiState.value.copy(alertsPage = clamped)
+    }
+
     /** Hôtes de la fenêtre pour la liste déroulante — best effort (endpoint
      *  absent du serveur déployé tant que vibe/ban-ips n'est pas mergé). */
     private suspend fun refreshHosts(base: Pair<String, String>) {
@@ -470,8 +519,8 @@ class TrafficViewModel(private val container: AppContainer) : ViewModel() {
                 loadJournal()
 
                 try {
-                    val alerts = api.alerts(base.first, base.second, hours)
-                    _uiState.value = _uiState.value.copy(alerts = alerts)
+                    val alerts = api.alerts(base.first, base.second, hours, limit = ALERTS_LIMIT)
+                    _uiState.value = _uiState.value.copy(alerts = alerts, alertsPage = 0)
                 } catch (_: Exception) {
                     // best effort : les alertes se rechargeront au prochain refresh
                 }
@@ -545,5 +594,34 @@ class TrafficViewModel(private val container: AppContainer) : ViewModel() {
 
         /** Requêtes récupérées sur la fiche IP embarquée du modal requête. */
         const val REQUEST_IP_LIMIT = 10
+
+        /** Alertes chargées par rechargement : la pagination de l'onglet est
+         *  côté client (le serveur ne pagine pas /alerts), on élargit la fenêtre
+         *  pour donner de la matière aux pages (plafond serveur : 1000). */
+        const val ALERTS_LIMIT = 500
+
+        /** Raison enregistrée pour chaque IP du bannissement groupé. */
+        const val BAN_ALL_REASON = "Requête suspecte"
     }
 }
+
+/** Taille de page de l'onglet Alertes (découpe côté client des lignes chargées). */
+internal const val ALERTS_PAGE_SIZE = 20
+
+/**
+ * IP bannissables des alertes chargées (« Tout bannir ») : distinctes, non
+ * nulles, pas déjà bannies — dans l'ordre de première apparition.
+ */
+internal fun bannableAlertIps(requests: List<TrafficRequest>, banned: Set<String>): List<String> {
+    val seen = LinkedHashSet<String>()
+    requests.forEach { r -> r.ip?.takeIf { it !in banned }?.let { seen.add(it) } }
+    return seen.toList()
+}
+
+/** Nombre de pages de la pagination des alertes (0 ligne → 0 page). */
+internal fun alertPageCount(loaded: Int, pageSize: Int): Int =
+    if (pageSize <= 0 || loaded <= 0) 0 else (loaded + pageSize - 1) / pageSize
+
+/** Lignes de la page demandée (0-based) — vide si hors bornes. */
+internal fun alertPageSlice(requests: List<TrafficRequest>, page: Int, pageSize: Int): List<TrafficRequest> =
+    if (page < 0 || pageSize <= 0) emptyList() else requests.drop(page * pageSize).take(pageSize)

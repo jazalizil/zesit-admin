@@ -32,10 +32,14 @@ import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.Button
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
@@ -151,13 +155,26 @@ private fun TrafficDashboard(state: TrafficUiState, viewModel: TrafficViewModel,
             Column(Modifier.widthIn(max = 1180.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 HealthBar(state, viewModel)
                 PeriodBar(state, viewModel)
-                if (state.stats != null) {
-                    StatCards(state)
-                    TimelineCard(state.stats)
-                    TopsGrid(state, viewModel)
-                    state.alerts?.let { AlertsCard(it, viewModel) }
-                    state.bans?.let { bans -> if (bans.total > 0) BansCard(bans, state, viewModel) }
-                    JournalCard(state, viewModel)
+                // Onglets : l'analyse (KPIs, tops, alertes, bannies) et le
+                // journal (filtres + tableau triable) séparés.
+                val tab = rememberSaveable { mutableStateOf(0) }
+                TabRow(selectedTabIndex = tab.value) {
+                    Tab(selected = tab.value == 0, onClick = { tab.value = 0 }, text = { Text("Analyse") })
+                    Tab(
+                        selected = tab.value == 1,
+                        onClick = { tab.value = 1 },
+                        text = { Text("Journal des requêtes") },
+                    )
+                }
+                when {
+                    tab.value == 1 -> JournalTab(state, viewModel)
+                    state.stats != null -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        StatCards(state)
+                        TimelineCard(state.stats)
+                        TopsGrid(state, viewModel)
+                        state.alerts?.let { AlertsCard(it, viewModel) }
+                        state.bans?.let { bans -> if (bans.total > 0) BansCard(bans, state, viewModel) }
+                    }
                 }
                 state.error?.let {
                     Text(
@@ -451,17 +468,27 @@ private fun AlertsCard(alerts: fr.zesit.admin.traffic.TrafficAlerts, viewModel: 
     }
 }
 
-// --- Journal ---
+// --- Journal (onglet : filtres + tableau triable) ---
 
+/** Largeurs des colonnes du tableau (partagées en-tête/lignes pour l'alignement). */
+private val COL_TS = 1.3f
+private val COL_METHOD = 62.dp
+private val COL_PATH = 2f
+private val COL_HOST = 1.1f
+private val COL_IP = 1.1f
+private val COL_COUNTRY = 44.dp
+private val COL_STATUS = 52.dp
+private val COL_SOURCE = 74.dp
+
+/**
+ * Filtres du journal, tous reprise en compte côté serveur (rechargement
+ * débouncé) : recherche plein-texte, méthode et statut exacts (champs texte),
+ * source (honeypot/caddy access logs) et suspectes seules.
+ */
 @Composable
-private fun JournalCard(state: TrafficUiState, viewModel: TrafficViewModel) {
+private fun JournalTab(state: TrafficUiState, viewModel: TrafficViewModel) {
     OutlinedCard {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(
-                "Journal des requêtes",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     value = state.search,
@@ -470,6 +497,24 @@ private fun JournalCard(state: TrafficUiState, viewModel: TrafficViewModel) {
                     singleLine = true,
                     textStyle = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.weight(1f),
+                    colors = fieldColors(),
+                )
+                OutlinedTextField(
+                    value = state.method,
+                    onValueChange = viewModel::setMethodFilter,
+                    placeholder = { Text("Méthode (GET…)") },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.width(130.dp),
+                    colors = fieldColors(),
+                )
+                OutlinedTextField(
+                    value = state.status,
+                    onValueChange = viewModel::setStatusFilter,
+                    placeholder = { Text("Statut") },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.width(88.dp),
                     colors = fieldColors(),
                 )
                 if (state.journalLoading) {
@@ -500,12 +545,35 @@ private fun JournalCard(state: TrafficUiState, viewModel: TrafficViewModel) {
             }
             state.journal?.let { journal ->
                 Text(
-                    "${fmtInt(journal.requests.size)} / ${fmtInt(journal.total)} requêtes",
+                    "${fmtInt(journal.requests.size)} / ${fmtInt(journal.total)} requêtes — « Charger plus » étend les lignes, le tri s'applique aux lignes chargées",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                journal.requests.forEach { req ->
-                    RequestRow(req, viewModel::openRequest)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SortHeaderCell("Date", "ts", state.journalSort, viewModel::setJournalSort, Modifier.weight(COL_TS))
+                    SortHeaderCell("Méthode", "method", state.journalSort, viewModel::setJournalSort, Modifier.width(COL_METHOD))
+                    SortHeaderCell("Chemin", "path", state.journalSort, viewModel::setJournalSort, Modifier.weight(COL_PATH))
+                    SortHeaderCell("Hôte", "host", state.journalSort, viewModel::setJournalSort, Modifier.weight(COL_HOST))
+                    SortHeaderCell("IP", "ip", state.journalSort, viewModel::setJournalSort, Modifier.weight(COL_IP))
+                    Text(
+                        "Pays",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.width(COL_COUNTRY),
+                    )
+                    SortHeaderCell("Statut", "status", state.journalSort, viewModel::setJournalSort, Modifier.width(COL_STATUS))
+                    Text(
+                        "Source",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.width(COL_SOURCE),
+                    )
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                sortedRequests(journal.requests, state.journalSort).forEach { req ->
+                    JournalTableRow(req, viewModel)
                 }
                 if (journal.requests.size < journal.total) {
                     VariantOutlinedButton(
@@ -523,6 +591,107 @@ private fun JournalCard(state: TrafficUiState, viewModel: TrafficViewModel) {
             }
         }
     }
+}
+
+/** En-tête de colonne triable : un clic bascule ascendant/descendant. */
+@Composable
+private fun SortHeaderCell(
+    label: String,
+    sortKey: String,
+    current: String,
+    onSort: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val active = current.substringBeforeLast("-") == sortKey
+    val desc = current.substringAfterLast("-") == "desc"
+    Text(
+        if (active) "$label ${if (desc) "▼" else "▲"}" else label,
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.SemiBold,
+        color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier.clickable { onSort(if (active && !desc) "$sortKey-desc" else "$sortKey-asc") },
+    )
+}
+
+/** Ligne du journal : cellules mono alignées sur l'en-tête, clic = détail requête. */
+@Composable
+private fun JournalTableRow(req: TrafficRequest, viewModel: TrafficViewModel) {
+    val path = req.path + (req.query?.let { "?$it" } ?: "")
+    val suspicious = req.suspicious > 0
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { viewModel.openRequest(req) },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            req.ts.take(19).replace("T", " "),
+            style = MaterialTheme.typography.labelSmall,
+            fontFamily = FontFamily.Monospace,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(COL_TS),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(req.method, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(COL_METHOD), maxLines = 1)
+        Text(
+            (if (suspicious) "⚠ " else "") + path,
+            style = MaterialTheme.typography.bodySmall,
+            fontFamily = FontFamily.Monospace,
+            color = if (suspicious) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(COL_PATH),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            req.host ?: "—",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(COL_HOST),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            req.ip ?: "—",
+            style = MaterialTheme.typography.labelSmall,
+            fontFamily = FontFamily.Monospace,
+            modifier = Modifier.weight(COL_IP),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(req.country_code ?: "—", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(COL_COUNTRY), maxLines = 1)
+        Text(
+            req.status?.toString() ?: "—",
+            style = MaterialTheme.typography.labelSmall,
+            fontFamily = FontFamily.Monospace,
+            modifier = Modifier.width(COL_STATUS),
+            maxLines = 1,
+        )
+        Text(req.source, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(COL_SOURCE), maxLines = 1)
+    }
+    HorizontalDivider(Modifier.padding(top = 5.dp), color = MaterialTheme.colorScheme.outlineVariant)
+}
+
+/**
+ * Tri des lignes chargées : les clés reprennent les paramètres du serveur
+ * (id décroissant par défaut). Aucun appel réseau — le serveur pagine toujours
+ * en id décroissant, le tri réordonne ce qui est affiché.
+ */
+private fun sortedRequests(list: List<TrafficRequest>, sort: String): List<TrafficRequest> {
+    val col = sort.substringBeforeLast("-")
+    val desc = sort.substringAfterLast("-") == "desc"
+    val sorted = when (col) {
+        "method" -> list.sortedBy { it.method }
+        "path" -> list.sortedBy { it.path.lowercase() }
+        "host" -> list.sortedBy { it.host.orEmpty().lowercase() }
+        "ip" -> list.sortedBy { it.ip.orEmpty() }
+        "status" -> list.sortedBy { it.status ?: -1 }
+        else -> list.sortedBy { it.ts }
+    }
+    return if (desc) sorted.asReversed() else sorted
 }
 
 /** Ligne du journal/des alertes — cliquable vers le modal détail requête ([RequestSheetDialog]). */

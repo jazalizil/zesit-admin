@@ -41,6 +41,12 @@ data class TrafficUiState(
     /** null = toutes sources ; "honeypot" ou "caddy". */
     val source: String? = null,
     val suspiciousOnly: Boolean = false,
+    /** Filtre méthode exact (GET, POST, …) — vide = toutes. */
+    val method: String = "",
+    /** Filtre statut HTTP exact (200, 404, …) — vide = tous. */
+    val status: String = "",
+    /** Tri du journal (côté client, sur les lignes chargées) : <colonne>-asc|desc. */
+    val journalSort: String = "ts-desc",
     val ipSheet: TrafficIpSheet? = null,
     val ipLoading: Boolean = false,
     /** IP bannies (table bans de traffic-inspector) — coupées à la porte par Caddy. */
@@ -88,8 +94,25 @@ class TrafficViewModel(private val container: AppContainer) : ViewModel() {
     /** L'auto-configuration ne s'applique qu'une fois par session : une Déconnexion explicite reste effective jusqu'au prochain lancement. */
     private var autoConfigAttempted = false
 
+    /** Filtres du journal acheminés au pipeline de rechargement débouncé. */
+    private data class JournalFilters(
+        val search: String,
+        val source: String?,
+        val suspiciousOnly: Boolean,
+        val method: String,
+        val status: String,
+    )
+
     /** Pipeline des filtres du journal (recherche débouncée). */
-    private val journalFilters = MutableStateFlow(Triple("", null as String?, false))
+    private val journalFilters = MutableStateFlow(JournalFilters("", null, false, "", ""))
+
+    /** Applique les filtres courants de l'état au pipeline (rechargement débouncé). */
+    private fun pushJournalFilters() {
+        val st = _uiState.value
+        journalFilters.value = JournalFilters(
+            st.search, st.source, st.suspiciousOnly, st.method, st.status,
+        )
+    }
 
     private var loadJob: Job? = null
     private var journalJob: Job? = null
@@ -165,20 +188,42 @@ class TrafficViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun setSearch(search: String) {
+        if (_uiState.value.search == search) return
         _uiState.value = _uiState.value.copy(search = search)
-        journalFilters.value = Triple(search, _uiState.value.source, _uiState.value.suspiciousOnly)
+        pushJournalFilters()
     }
 
     fun setSource(source: String?) {
         if (_uiState.value.source == source) return
         _uiState.value = _uiState.value.copy(source = source)
-        journalFilters.value = Triple(_uiState.value.search, source, _uiState.value.suspiciousOnly)
+        pushJournalFilters()
     }
 
     fun setSuspiciousOnly(on: Boolean) {
         if (_uiState.value.suspiciousOnly == on) return
         _uiState.value = _uiState.value.copy(suspiciousOnly = on)
-        journalFilters.value = Triple(_uiState.value.search, _uiState.value.source, on)
+        pushJournalFilters()
+    }
+
+    fun setMethodFilter(method: String) {
+        if (_uiState.value.method == method) return
+        _uiState.value = _uiState.value.copy(method = method)
+        pushJournalFilters()
+    }
+
+    fun setStatusFilter(status: String) {
+        if (_uiState.value.status == status) return
+        _uiState.value = _uiState.value.copy(status = status)
+        pushJournalFilters()
+    }
+
+    /**
+     * Tri du journal : purement client — les lignes chargées sont réordonnées,
+     * aucun appel réseau (le serveur pagine toujours en id décroissant).
+     */
+    fun setJournalSort(sort: String) {
+        if (_uiState.value.journalSort == sort) return
+        _uiState.value = _uiState.value.copy(journalSort = sort)
     }
 
     fun loadMore() {
@@ -193,10 +238,10 @@ class TrafficViewModel(private val container: AppContainer) : ViewModel() {
                     limit = PAGE_SIZE,
                     offset = journal.requests.size,
                     ip = null,
-                    method = null,
+                    method = _uiState.value.method.trim().ifBlank { null }?.uppercase(),
                     source = _uiState.value.source,
                     suspicious = if (_uiState.value.suspiciousOnly) 1 else null,
-                    status = null,
+                    status = _uiState.value.status.trim().toIntOrNull(),
                     search = _uiState.value.search.ifBlank { null },
                 )
                 val more = api.requests(base.first, base.second, query)
@@ -412,10 +457,10 @@ class TrafficViewModel(private val container: AppContainer) : ViewModel() {
                     limit = PAGE_SIZE,
                     offset = 0,
                     ip = null,
-                    method = null,
+                    method = _uiState.value.method.trim().ifBlank { null }?.uppercase(),
                     source = _uiState.value.source,
                     suspicious = if (_uiState.value.suspiciousOnly) 1 else null,
-                    status = null,
+                    status = _uiState.value.status.trim().toIntOrNull(),
                     search = _uiState.value.search.ifBlank { null },
                 )
                 val list = api.requests(base.first, base.second, query)

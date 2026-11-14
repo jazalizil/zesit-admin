@@ -48,7 +48,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /** Largeur du panneau plié (rail d'icônes) et déplié. */
-private val PanelWidthExpanded = 280.dp
+private val PanelWidthExpanded = 340.dp
 private val PanelWidthCollapsed = 92.dp
 
 /**
@@ -155,14 +155,6 @@ internal fun SideMenu(
         }
 
         Spacer(Modifier.height(28.dp))
-        Text(
-            "MENU",
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = scheme.onSurfaceVariant,
-            modifier = Modifier.graphicsLayer { alpha = labelAlpha },
-        )
-        Spacer(Modifier.height(10.dp))
 
         val dsIterator = DashboardSection.entries.iterator()
 

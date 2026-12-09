@@ -72,7 +72,39 @@ cd zesit-admin
 open iosApp/iosApp.xcodeproj
 # Xcode : sélectionner l'équipe (Signing & Capabilities → Team), cible = iPhone perso,
 # puis Run (⌘R). Le device token APNs n'est dispo que sur device physique.
+
+# Desktop macOS
+./gradlew :composeApp:run                       # dev, fenêtre depuis l'IDE/terminal
+./gradlew :composeApp:runRelease                # idem, jars minifiés par ProGuard
+./gradlew :composeApp:packageReleaseDmg         # RELEASE : .app + DMG installable
 ```
+
+### Build desktop release macOS
+
+`packageReleaseDmg` (buildType `release` de `compose.desktop.application`)
+active ProGuard et jpackage, puis produit :
+
+- `.app` : `composeApp/build/compose/binaries/main-release/app/Zesit Admin.app`
+- DMG : `composeApp/build/compose/binaries/main-release/dmg/Zesit Admin-1.0.0.dmg`
+
+Le `.app` embarque son runtime jlink — aucun JDK requis sur la machine cible.
+Variantes utiles : `createReleaseDistributable` (le `.app` seul, pas de DMG),
+`packageReleaseDistributionForCurrentOS` (tous les formats de l'OS courant),
+`packageDmg` (packaging sans minification). Le DMG n'est ni signé ni notarisé
+(`notarizeReleaseDmg` exige la configuration `macOS { signing { … } }`, absente
+du build) : en dehors de votre Mac, Gatekeeper demandera un clic-droit
+« Ouvrir ». Au lancement, l'`AppEnv` desktop lit `desktop.env` — sur une autre
+machine, poser le fichier dans `~/.zesit-admin/desktop.env` (ou
+`$ZESIT_DESKTOP_ENV`) ; sans lui, l'app tourne mais avec les réglages par
+défaut (URLs publiques, pas de token).
+
+La configuration ProGuard du release vit dans
+`composeApp/packaging/proguard-rules.pro` : `-dontwarn` pour des dépendances
+optionnelles jamais embarquées (plateformes TLS OkHttp, intégration
+kotlinx-datetime de material3) et `-keep` pour les fournisseurs ServiceLoader
+que ProGuard ne voit pas (`slf4j-simple`, extension JSON de ktor) ;
+l'optimisation bytecode est désactivée (`optimize.set(false)` :
+ProGuard 7.7 produit un okio VerifyError) — seul le shrink s'applique.
 
 ## Dépannage Xcode : « java: command not found »
 

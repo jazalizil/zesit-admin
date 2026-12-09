@@ -109,9 +109,9 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		C0DE00000000000000000040 /* iosApp */ = {
+		C0DE00000000000000000040 /* zesit admin */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = C0DE00000000000000000051 /* Build configuration list for PBXNativeTarget "iosApp" */;
+			buildConfigurationList = C0DE00000000000000000051 /* Build configuration list for PBXNativeTarget "zesit admin" */;
 			buildPhases = (
 				C0DE00000000000000000034 /* Gradle build */,
 				C0DE00000000000000000030 /* Sources */,
@@ -123,7 +123,7 @@
 			);
 			dependencies = (
 			);
-			name = iosApp;
+			name = "zesit admin";
 			productName = "Zesit Admin";
 			productReference = C0DE00000000000000000019 /* Zesit Admin.app */;
 			productType = "com.apple.product-type.application";
@@ -155,7 +155,7 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				C0DE00000000000000000040 /* iosApp */,
+				C0DE00000000000000000040 /* zesit admin */,
 			);
 		};
 /* End PBXProject section */
@@ -338,7 +338,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		C0DE00000000000000000051 /* Build configuration list for PBXNativeTarget "iosApp" */ = {
+		C0DE00000000000000000051 /* Build configuration list for PBXNativeTarget "zesit admin" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				C0DE00000000000000000062 /* Debug */,

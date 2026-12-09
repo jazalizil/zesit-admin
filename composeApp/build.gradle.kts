@@ -107,6 +107,22 @@ compose {
                     iconFile.set(project.file("packaging/AppIcon.icns"))
                 }
             }
+
+            // Variants Release (packageReleaseDmg…) : ProGuard est activé par
+            // le buildType release ; seules des références à des dépendances
+            // optionnelles (plateformes TLS OkHttp, intégration kotlinx-datetime
+            // de material3) manquent au classpath — cf. packaging/proguard-rules.pro.
+            // optimize=false : l'optimiseur ProGuard 7.7 réécrit okio.Okio.buffer(...)
+            // (VerifyError « Bad return type » à l'exécution, okhttp cassé) —
+            // le shrink seul reste, sans réécriture du bytecode.
+            buildTypes {
+                release {
+                    proguard {
+                        configurationFiles.from(project.file("packaging/proguard-rules.pro"))
+                        optimize.set(false)
+                    }
+                }
+            }
         }
     }
 }

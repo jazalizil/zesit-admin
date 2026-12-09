@@ -96,15 +96,15 @@ compilés `minos 11.0` (vérifié via `otool -l`), et seule la variante Skiko
 binaire x86_64 n'existe (un Mac Intel ne pourra jamais lancer ce .app).
 Variantes utiles : `createReleaseDistributable` (le `.app` seul, pas de DMG),
 `packageReleaseDistributionForCurrentOS` (tous les formats de l'OS courant),
-`packageDmg` (packaging sans minification). Le DMG n'est ni signé Developer ID
-ni notarisé (`notarizeReleaseDmg` exige la configuration
-`macOS { signing { … } }`, absente du build — le .app n'a qu'une signature
-ad-hoc, `spctl` répond `rejected`) : téléchargé depuis GitHub, macOS pose
-`com.apple.quarantine` et Gatekeeper bloque l'app au premier lancement sur
-macOS 15 (« endommagée et ne peut pas être ouverte »). Contournements :
-`xattr -dr com.apple.quarantine "/Applications/Zesit Admin.app"`, ou clic
-droit sur l'app → « Ouvrir ». Au lancement, l'`AppEnv` desktop lit
-`desktop.env` — sur une autre
+`packageDmg` (packaging sans minification). Sans `MAC_SIGN_IDENTITY`, le .app
+n'a qu'une signature **ad-hoc** (`spctl` répond `rejected`) : téléchargé
+depuis GitHub, macOS pose `com.apple.quarantine` et Gatekeeper bloque l'app
+au premier lancement sur macOS 15 (« endommagée et ne peut pas être
+ouverte » — contournement : `xattr -dr com.apple.quarantine` ou clic droit
+→ « Ouvrir »). **La release publique est signée Developer ID et notarisé** :
+voir « Signer et notariser le DMG » ci-dessous — le DMG publié sur la
+release v1.0.0 se lance directement, sans contournement. Au lancement,
+l'`AppEnv` desktop lit `desktop.env` — sur une autre
 machine, poser le fichier dans `~/.zesit-admin/desktop.env` (ou
 `$ZESIT_DESKTOP_ENV`) ; sans lui, l'app tourne mais avec les réglages par
 défaut (URLs publiques, pas de token).

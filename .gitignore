@@ -19,3 +19,9 @@ iosApp/build/
 iosApp/iosApp/Env.local.xcconfig
 composeApp/env-android.properties
 env.json
+certs
+
+# fastlane : secrets locaux + rapports générés
+fastlane/.env
+fastlane/report.xml
+fastlane/test_output/

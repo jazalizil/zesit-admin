@@ -155,6 +155,22 @@ Le plugin signe le `.app` (`codesign`), soumet le DMG à
 `spctl -a -v "…/Zesit Admin.app"` → `accepted`,
 `stapler validate` sur le DMG. Sans `MAC_SIGN_IDENTITY`, le build reste ad-hoc.
 
+### Release automatisée (fastlane)
+
+Toute la chaîne (bump de version → build signé → notarisation → tag/push →
+release GitHub) tient en une commande, via `fastlane/Fastfile` :
+
+```bash
+cp fastlane/.env.example fastlane/.env   # une fois : y mettre les vraies valeurs (gitignoré)
+fastlane macos_release version:1.0.1 notes_file:/tmp/notes.md
+```
+
+Lanes intermédiaires : `macos_build version:` (build signé seul),
+`macos_notarize dmg:<chemin>`, `macos_publish version: notes_file:` (tag,
+push, `gh release create` avec `GITHUB_PERSO_TOKEN` du shell). Secrets attendus
+dans `fastlane/.env` (chargé auto, jamais commité) : `MAC_SIGN_IDENTITY`,
+`ASC_KEY_PATH`, `ASC_KEY_ID`, `ASC_ISSUER` — modèle : `fastlane/.env.example`.
+
 ## Dépannage Xcode : « java: command not found »
 
 Xcode exécute les Run Script (dont notre phase « Gradle build ») avec un **PATH

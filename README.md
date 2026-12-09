@@ -117,6 +117,34 @@ que ProGuard ne voit pas (`slf4j-simple`, extension JSON de ktor) ;
 l'optimisation bytecode est désactivée (`optimize.set(false)` :
 ProGuard 7.7 produit un okio VerifyError) — seul le shrink s'applique.
 
+### Signer et notariser le DMG (release publique)
+
+Par défaut le `.app` n'est signé qu'en **ad-hoc** : téléchargé depuis GitHub,
+Gatekeeper le bloque (quarantaine + `spctl` rejette). Pour publier un DMG
+qui se lance directement, il faut un certificat **Developer ID Application**
+et une notarisation Apple — le build les active via des variables
+d'environnement (aucun secret commité) :
+
+```bash
+# 1. Certificat Developer ID Application dans le trousseau login :
+#    Xcode → Settings → Accounts → <team> → Manage Certificates → +
+#    → « Developer ID Application » (Xcode génère la paire de clés).
+# 2. Mot de passe spécifique à l'app : appleid.apple.com →
+#    Sign-In and Security → App-Specific Passwords.
+# 3. Release signée + notarisation + staple :
+MAC_SIGN_IDENTITY='Developer ID Application: <nom> (<TEAMID>)' \
+MAC_NOTARIZATION_APPLE_ID='<apple id>' \
+MAC_NOTARIZATION_PASSWORD='<app-specific password>' \
+MAC_TEAM_ID='<team id>' \
+./gradlew :composeApp:notarizeReleaseDmg
+```
+
+Le plugin signe le `.app` (`codesign`), soumet le DMG à
+`xcrun notarytool submit --wait` puis staple le ticket. Vérifications :
+`codesign -dv --verbose=4 "…/Zesit Admin.app"` (Authority=Developer ID…),
+`spctl -a -v "…/Zesit Admin.app"` → `accepted`,
+`stapler validate` sur le DMG. Sans `MAC_SIGN_IDENTITY`, le build reste ad-hoc.
+
 ## Dépannage Xcode : « java: command not found »
 
 Xcode exécute les Run Script (dont notre phase « Gradle build ») avec un **PATH

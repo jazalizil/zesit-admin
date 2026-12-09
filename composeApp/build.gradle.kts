@@ -105,6 +105,27 @@ compose {
                 // artwork que les icônes iOS/Android.
                 macOS {
                     iconFile.set(project.file("packaging/AppIcon.icns"))
+                    // Signature Developer ID + notarisation Apple, activées seulement si
+                    // les secrets viennent de l'environnement (jamais commités) :
+                    //   MAC_SIGN_IDENTITY="Developer ID Application: <nom> (<TEAMID>)"
+                    //   MAC_NOTARIZATION_APPLE_ID=<apple id>
+                    //   MAC_NOTARIZATION_PASSWORD=<app-specific password, ou @keychain:…>
+                    //   MAC_TEAM_ID=<team id>
+                    // Release signée/notarisée : ./gradlew :composeApp:notarizeReleaseDmg
+                    // Sans MAC_SIGN_IDENTITY, le .app reste signé ad-hoc (jpackage) et
+                    // Gatekeeper bloque les téléchargements web — build local inchangé.
+                    val signIdentity = providers.environmentVariable("MAC_SIGN_IDENTITY")
+                    if (signIdentity.isPresent) {
+                        signing {
+                            sign.set(true)
+                            identity.set(signIdentity)
+                        }
+                        notarization {
+                            appleID.set(providers.environmentVariable("MAC_NOTARIZATION_APPLE_ID"))
+                            password.set(providers.environmentVariable("MAC_NOTARIZATION_PASSWORD"))
+                            teamID.set(providers.environmentVariable("MAC_TEAM_ID"))
+                        }
+                    }
                 }
             }
 

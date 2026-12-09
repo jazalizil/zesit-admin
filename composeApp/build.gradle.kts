@@ -99,7 +99,7 @@ compose {
             nativeDistributions {
                 targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
                 packageName = "Zesit Admin"
-                packageVersion = "1.0.0"
+                packageVersion = "1.0.1"
                 description = "Administration des notifications ntfy (Zesit)"
                 // Icône du .app/.dmg (macOS) — AppIcon.icns dérivé du même
                 // artwork que les icônes iOS/Android.

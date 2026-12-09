@@ -162,12 +162,16 @@ release GitHub) tient en une commande, via `fastlane/Fastfile` :
 
 ```bash
 cp fastlane/.env.example fastlane/.env   # une fois : y mettre les vraies valeurs (gitignoré)
-fastlane macos_release version:1.0.1 notes_file:/tmp/notes.md
+fastlane macos_release version:1.0.1     # notes générées automatiquement, ou notes_file:/tmp/notes.md pour les fournir
 ```
 
-Lanes intermédiaires : `macos_build version:` (build signé seul),
-`macos_notarize dmg:<chemin>`, `macos_publish version: notes_file:` (tag,
-push, `gh release create` avec `GITHUB_PERSO_TOKEN` du shell). Secrets attendus
+Les **notes de release sont générées automatiquement** (lane `macos_notes`) :
+forme de la release précédente + section « Nouveautés » = commits
+`git log <dernier tag>..HEAD` (les `chore:` de bump filtrés), taille réelle du
+DMG dans le tableau des artefacts. Lanes intermédiaires : `macos_check_env`
+(vérifie secrets + chemins sans rien builder), `macos_build version:`,
+`macos_notarize dmg:<chemin>`, `macos_publish version:` (tag, push,
+`gh release create` avec `GITHUB_PERSO_TOKEN` du shell). Secrets attendus
 dans `fastlane/.env` (chargé auto, jamais commité) : `MAC_SIGN_IDENTITY`,
 `ASC_KEY_PATH`, `ASC_KEY_ID`, `ASC_ISSUER` — modèle : `fastlane/.env.example`.
 

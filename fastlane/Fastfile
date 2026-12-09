@@ -81,9 +81,61 @@ lane :macos_notarize do |options|
   UI.success("DMG notarisé et staplé : #{dmg}")
 end
 
+desc "Génère les notes de release (forme de la v1.0.0 + commits git depuis le dernier tag)"
+lane :macos_notes do |options|
+  version = options[:version] or UI.user_error!("version requise : fastlane macos_notes version:1.0.1")
+  dmg = options[:dmg] || dmg_path(version)
+  size_mb = File.exist?(dmg) ? (File.size(dmg) / 1024.0 / 1024.0).round : nil
+
+  last_tag = sh_root("git describe --tags --abbrev=0 2>/dev/null || true").strip
+  range = last_tag.empty? ? "HEAD" : "#{last_tag}..HEAD"
+  commits = sh_root("git log #{range} --pretty=format:'- %s'")
+            .lines.map(&:strip).reject { |l| l.empty? || l.start_with?("- chore(") }
+  changes = commits.empty? ? ["- Aucun changement depuis #{last_tag.empty? ? "l'origine du dépôt" : last_tag}."] : commits
+  origin = last_tag.empty? ? "l'origine du dépôt" : last_tag
+
+  notes = <<~MD
+    Release **Zesit Admin v#{version}** pour macOS — application desktop Compose Multiplatform d'administration des notifications ntfy (Zesit) — KPI, trafic, sécurité, réel/prévisionnel.
+
+    ## Nouveautés (depuis #{origin})
+
+    #{changes.join("\n")}
+
+    ## Installation
+
+    Télécharger `Zesit.Admin-#{version}.dmg`, monter le DMG et glisser **Zesit Admin.app** dans `Applications`. Le DMG est signé **Developer ID Application** et **notarisé par Apple** (ticket agrafé au DMG) — lancement direct, sans clic droit « Ouvrir ».
+
+    - Runtime Java (jlink) embarqué : **aucun JDK requis** sur la machine cible.
+    - **Apple Silicon (arm64) uniquement, macOS 11 Big Sur minimum** (runtime JBR 17 compilé `minos 11.0`). Aucun binaire Intel : l'app ne tournera pas sur un Mac x86_64.
+
+    ## Configuration
+
+    Sans configuration, l'app tourne avec les URLs publiques et sans token. Pour se connecter à son instance : poser `desktop.env` dans `~/.zesit-admin/desktop.env` (ou définir `$ZESIT_DESKTOP_ENV`) — voir `env.json.example` / le README.
+
+    ## Build reproductible
+
+    ```bash
+    fastlane macos_release version:#{version}
+    ```
+
+    (Détail manuel dans le README : `packageReleaseDmg` signé Developer ID + `xcrun notarytool submit --wait` + `stapler staple` ; ProGuard shrink-only, règles dans `composeApp/packaging/proguard-rules.pro`.)
+
+    ## Artefacts
+
+    | Fichier | Taille |
+    |---|---|
+    | `Zesit.Admin-#{version}.dmg` (signé + notarisé) | #{size_mb ? "~#{size_mb} Mo" : "voir la release"} |
+  MD
+
+  path = "/tmp/release-notes-v#{version}.md"
+  File.write(path, notes)
+  UI.success("Notes générées : #{path}")
+  path
+end
+
 lane :macos_publish do |options|
   version = options[:version] or UI.user_error!("version requise : fastlane macos_publish version:1.0.1")
-  notes = File.expand_path(options[:notes_file] || "/tmp/release-notes.md", ROOT)
+  notes = options[:notes_file] ? File.expand_path(options[:notes_file], ROOT) : macos_notes(version: version)
   gh = ENV["GITHUB_PERSO_TOKEN"].to_s.strip
   UI.user_error!("GITHUB_PERSO_TOKEN requis dans l'environnement (~/.zshrc)") if gh.empty?
   sh_root("git add #{GRADLE_FILE}")
@@ -100,5 +152,6 @@ lane :macos_release do |options|
   version = options[:version] or UI.user_error!("version requise : fastlane macos_release version:1.0.1")
   dmg = macos_build(version: version)
   macos_notarize(dmg: dmg)
-  macos_publish(version: version, notes_file: options[:notes_file])
+  notes = options[:notes_file] || macos_notes(version: version, dmg: dmg)
+  macos_publish(version: version, notes_file: notes)
 end

@@ -88,12 +88,23 @@ active ProGuard et jpackage, puis produit :
 - DMG : `composeApp/build/compose/binaries/main-release/dmg/Zesit Admin-1.0.0.dmg`
 
 Le `.app` embarque son runtime jlink — aucun JDK requis sur la machine cible.
+**Contraintes de la cible : Apple Silicon (arm64) uniquement et macOS 11+
+minimum** — le launcher jpackage et tout le runtime JBR 17 embarqué sont
+compilés `minos 11.0` (vérifié via `otool -l`), et seule la variante Skiko
+`macos-arm64` est embarquée ; l'`Info.plist` annonce `LSMinimumSystemVersion
+10.13` mais le noyau refuse en réalité tout binaire sous macOS 11, et aucun
+binaire x86_64 n'existe (un Mac Intel ne pourra jamais lancer ce .app).
 Variantes utiles : `createReleaseDistributable` (le `.app` seul, pas de DMG),
 `packageReleaseDistributionForCurrentOS` (tous les formats de l'OS courant),
-`packageDmg` (packaging sans minification). Le DMG n'est ni signé ni notarisé
-(`notarizeReleaseDmg` exige la configuration `macOS { signing { … } }`, absente
-du build) : en dehors de votre Mac, Gatekeeper demandera un clic-droit
-« Ouvrir ». Au lancement, l'`AppEnv` desktop lit `desktop.env` — sur une autre
+`packageDmg` (packaging sans minification). Le DMG n'est ni signé Developer ID
+ni notarisé (`notarizeReleaseDmg` exige la configuration
+`macOS { signing { … } }`, absente du build — le .app n'a qu'une signature
+ad-hoc, `spctl` répond `rejected`) : téléchargé depuis GitHub, macOS pose
+`com.apple.quarantine` et Gatekeeper bloque l'app au premier lancement sur
+macOS 15 (« endommagée et ne peut pas être ouverte »). Contournements :
+`xattr -dr com.apple.quarantine "/Applications/Zesit Admin.app"`, ou clic
+droit sur l'app → « Ouvrir ». Au lancement, l'`AppEnv` desktop lit
+`desktop.env` — sur une autre
 machine, poser le fichier dans `~/.zesit-admin/desktop.env` (ou
 `$ZESIT_DESKTOP_ENV`) ; sans lui, l'app tourne mais avec les réglages par
 défaut (URLs publiques, pas de token).

@@ -131,12 +131,22 @@ d'environnement (aucun secret commité) :
 #    → « Developer ID Application » (Xcode génère la paire de clés).
 # 2. Mot de passe spécifique à l'app : appleid.apple.com →
 #    Sign-In and Security → App-Specific Passwords.
-# 3. Release signée + notarisation + staple :
+# 3a. Release signée + notarisation + staple en mode app-specific password :
 MAC_SIGN_IDENTITY='Developer ID Application: <nom> (<TEAMID>)' \
 MAC_NOTARIZATION_APPLE_ID='<apple id>' \
 MAC_NOTARIZATION_PASSWORD='<app-specific password>' \
 MAC_TEAM_ID='<team id>' \
 ./gradlew :composeApp:notarizeReleaseDmg
+
+# 3b. ou notarisation avec une clé API App Store Connect (.p8) — le plugin
+#     CMP 1.9 ne passe que --apple-id/--password/--team-id à notarytool,
+#     donc on signe via Gradle puis on notarise à la main :
+MAC_SIGN_IDENTITY='Developer ID Application: <nom> (<TEAMID>)' \
+./gradlew :composeApp:packageReleaseDmg
+DMG='composeApp/build/compose/binaries/main-release/dmg/Zesit Admin-1.0.0.dmg'
+xcrun notarytool submit "$DMG" --key ~/chemin/AuthKey_XXXXXXXXXX.p8 \
+  --key-id <KEY_ID> --issuer <ISSUER_UUID> --wait
+xcrun stapler staple "$DMG"
 ```
 
 Le plugin signe le `.app` (`codesign`), soumet le DMG à

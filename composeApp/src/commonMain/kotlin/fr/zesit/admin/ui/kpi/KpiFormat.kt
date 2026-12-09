@@ -64,6 +64,13 @@ fun fmtAxisEuro(v: Double): String = when {
     else -> fmtInt(v)
 }
 
+/** Axe Y compact sans unité (comptes, requêtes) : 1234 -> "1,2 k", 3 200 000 -> "3,2 M". */
+fun fmtAxisNum(v: Double): String = when {
+    abs(v) >= 1_000_000 -> "${fmtDec(v / 1_000_000, 1)} M"
+    abs(v) >= 1_000 -> "${fmtDec(v / 1_000, 1)} k"
+    else -> fmtInt(v)
+}
+
 /** Entier groupé sans unité (slider quantités) : "4 000". */
 fun fmtQty(v: Double): String = fmtInt(v)
 

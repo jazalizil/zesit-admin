@@ -174,6 +174,32 @@ class MedusaViewModel(
         }
     }
 
+    /** Réglages KPI enregistrés (pré-remplissage du panneau de connexion). */
+    val settings get() = container.settingsRepository.appSettings
+
+    /** Environnement d'exécution (plateforme, valeurs par défaut communes). */
+    val env get() = container.env
+
+    /**
+     * Connexion depuis la page Réel / Prévisionnel (même session KPI que la
+     * page KPI) : enregistre les identifiants puis relance la session.
+     */
+    fun connectKpi(user: String, password: String) {
+        // L'URL du serveur vient de l'environnement (env.json → AppEnv), elle
+        // n'est plus saisie dans le panneau de connexion.
+        container.settingsRepository.save(
+            container.settingsRepository.appSettings.value.copy(
+                kpiBaseUrl = container.env.kpiBaseUrlDefault.trim().trimEnd('/'),
+                kpiUser = user.trim(),
+                kpiPassword = password,
+            ),
+        )
+        session.reconnect()
+    }
+
+    /** Déconnexion (bouton power de la page Réel / Prévisionnel). */
+    fun disconnect() = session.logout()
+
     /** Reconnexion explicite (après logout ou erreur d'identifiants). */
     fun reconnect() = session.reconnect()
 

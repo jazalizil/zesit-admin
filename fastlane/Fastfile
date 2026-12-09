@@ -1,0 +1,157 @@
+# Release macOS de Zesit Admin : build Gradle signé Developer ID, notarisation
+# Apple (notarytool + stapler), puis publication de la release GitHub (gh).
+#
+# Secrets : fastlane charge automatiquement fastlane/.env (gitignoré) —
+# modèle : fastlane/.env.example. GITHUB_PERSO_TOKEN vient du shell (~/.zshrc),
+# jamais commité.
+#
+# Usage :
+#   fastlane macos_check_env                                         # vérifie secrets + chemins, sans rien builder
+#   fastlane macos_release version:1.0.1 notes_file:/tmp/notes.md   # tout d'un coup
+#   fastlane macos_build version:1.0.1        # build signé seul (retourne le chemin du DMG)
+#   fastlane macos_notarize dmg:<chemin>      # notarisation + staple seuls
+#   fastlane macos_publish version:1.0.1 notes_file:/tmp/notes.md    # tag/push/release GitHub
+#
+# Note : fastlane exécute les lanes depuis fastlane/ — tous les chemins sont
+# ancrés à ROOT (racine du projet) et chaque commande shell démarre par `cd ROOT`.
+
+require "fileutils"
+
+ROOT = File.expand_path("..", __dir__)
+GRADLE_FILE = File.join(ROOT, "composeApp/build.gradle.kts")
+APP_BUNDLE = File.join(ROOT, "composeApp/build/compose/binaries/main-release/app/Zesit Admin.app")
+REPO = "jazalizil/zesit-admin"
+
+def sh_root(cmd)
+  sh("cd \"#{ROOT}\" && #{cmd}")
+end
+
+def require_env!(key)
+  v = ENV[key].to_s.strip
+  UI.user_error!("Variable #{key} requise (fastlane/.env ou environnement) — cf. fastlane/.env.example") if v.empty?
+  v
+end
+
+def bump_version!(version)
+  content = File.read(GRADLE_FILE)
+  unless content.sub!(/packageVersion = "[^"]+"/, "packageVersion = \"#{version}\"")
+    UI.user_error!("packageVersion introuvable dans #{GRADLE_FILE}")
+  end
+  File.write(GRADLE_FILE, content)
+end
+
+def dmg_path(version)
+  File.join(ROOT, "composeApp/build/compose/binaries/main-release/dmg/Zesit Admin-#{version}.dmg")
+end
+
+desc "Vérifie l'environnement de release (secrets, clé ASC, chemins) sans rien builder"
+lane :macos_check_env do
+  identity = require_env!("MAC_SIGN_IDENTITY")
+  key = File.expand_path(require_env!("ASC_KEY_PATH"), ROOT)
+  key_id = require_env!("ASC_KEY_ID")
+  issuer = require_env!("ASC_ISSUER")
+  gh = ENV["GITHUB_PERSO_TOKEN"].to_s.strip
+  UI.user_error!("GITHUB_PERSO_TOKEN requis dans l'environnement (~/.zshrc)") if gh.empty?
+  gradle = File.read(GRADLE_FILE)
+  UI.user_error!("packageVersion introuvable dans #{GRADLE_FILE}") unless gradle =~ /packageVersion = "[^"]+"/
+  UI.user_error!("Clé ASC introuvable : #{key}") unless File.exist?(key)
+  UI.success("OK — identity=#{identity} key=#{key} key_id=#{key_id} issuer=#{issuer} repo=#{REPO} root=#{ROOT}")
+end
+
+lane :macos_build do |options|
+  version = options[:version] or UI.user_error!("version requise : fastlane macos_build version:1.0.1")
+  identity = require_env!("MAC_SIGN_IDENTITY")
+  bump_version!(version)
+  sh_root("MAC_SIGN_IDENTITY='#{identity}' ./gradlew :composeApp:packageReleaseDmg --console=plain")
+  dmg = dmg_path(version)
+  UI.user_error!("DMG introuvable après build : #{dmg}") unless File.exist?(dmg)
+  sh("codesign -v \"#{APP_BUNDLE}\"")
+  UI.success("DMG signé prêt : #{dmg}")
+  dmg
+end
+
+lane :macos_notarize do |options|
+  dmg = options[:dmg] or UI.user_error!("dmg requis : fastlane macos_notarize dmg:<chemin>")
+  key = File.expand_path(require_env!("ASC_KEY_PATH"), ROOT)
+  key_id = require_env!("ASC_KEY_ID")
+  issuer = require_env!("ASC_ISSUER")
+  sh_root("xcrun notarytool submit \"#{dmg}\" --key #{key} --key-id #{key_id} --issuer #{issuer} --wait")
+  sh_root("xcrun stapler staple \"#{dmg}\"")
+  sh_root("xcrun stapler validate \"#{dmg}\"")
+  UI.success("DMG notarisé et staplé : #{dmg}")
+end
+
+desc "Génère les notes de release (forme de la v1.0.0 + commits git depuis le dernier tag)"
+lane :macos_notes do |options|
+  version = options[:version] or UI.user_error!("version requise : fastlane macos_notes version:1.0.1")
+  dmg = options[:dmg] || dmg_path(version)
+  size_mb = File.exist?(dmg) ? (File.size(dmg) / 1024.0 / 1024.0).round : nil
+
+  last_tag = sh_root("git describe --tags --abbrev=0 2>/dev/null || true").strip
+  range = last_tag.empty? ? "HEAD" : "#{last_tag}..HEAD"
+  commits = sh_root("git log #{range} --pretty=format:'- %s'")
+            .lines.map(&:strip).reject { |l| l.empty? || l.start_with?("- chore(") }
+  changes = commits.empty? ? ["- Aucun changement depuis #{last_tag.empty? ? "l'origine du dépôt" : last_tag}."] : commits
+  origin = last_tag.empty? ? "l'origine du dépôt" : last_tag
+
+  notes = <<~MD
+    Release **Zesit Admin v#{version}** pour macOS — application desktop Compose Multiplatform d'administration des notifications ntfy (Zesit) — KPI, trafic, sécurité, réel/prévisionnel.
+
+    ## Nouveautés (depuis #{origin})
+
+    #{changes.join("\n")}
+
+    ## Installation
+
+    Télécharger `Zesit.Admin-#{version}.dmg`, monter le DMG et glisser **Zesit Admin.app** dans `Applications`. Le DMG est signé **Developer ID Application** et **notarisé par Apple** (ticket agrafé au DMG) — lancement direct, sans clic droit « Ouvrir ».
+
+    - Runtime Java (jlink) embarqué : **aucun JDK requis** sur la machine cible.
+    - **Apple Silicon (arm64) uniquement, macOS 11 Big Sur minimum** (runtime JBR 17 compilé `minos 11.0`). Aucun binaire Intel : l'app ne tournera pas sur un Mac x86_64.
+
+    ## Configuration
+
+    Sans configuration, l'app tourne avec les URLs publiques et sans token. Pour se connecter à son instance : poser `desktop.env` dans `~/.zesit-admin/desktop.env` (ou définir `$ZESIT_DESKTOP_ENV`) — voir `env.json.example` / le README.
+
+    ## Build reproductible
+
+    ```bash
+    fastlane macos_release version:#{version}
+    ```
+
+    (Détail manuel dans le README : `packageReleaseDmg` signé Developer ID + `xcrun notarytool submit --wait` + `stapler staple` ; ProGuard shrink-only, règles dans `composeApp/packaging/proguard-rules.pro`.)
+
+    ## Artefacts
+
+    | Fichier | Taille |
+    |---|---|
+    | `Zesit.Admin-#{version}.dmg` (signé + notarisé) | #{size_mb ? "~#{size_mb} Mo" : "voir la release"} |
+  MD
+
+  path = "/tmp/release-notes-v#{version}.md"
+  File.write(path, notes)
+  UI.success("Notes générées : #{path}")
+  path
+end
+
+lane :macos_publish do |options|
+  version = options[:version] or UI.user_error!("version requise : fastlane macos_publish version:1.0.1")
+  notes = options[:notes_file] ? File.expand_path(options[:notes_file], ROOT) : macos_notes(version: version)
+  gh = ENV["GITHUB_PERSO_TOKEN"].to_s.strip
+  UI.user_error!("GITHUB_PERSO_TOKEN requis dans l'environnement (~/.zshrc)") if gh.empty?
+  sh_root("git add #{GRADLE_FILE}")
+  sh_root("git commit -m \"chore(desktop): bump version #{version}\\n\\nGenerated by Mistral Vibe.\\nCo-Authored-By: Mistral Vibe <vibe@mistral.ai>\" || true")
+  sh_root("git tag -a v#{version} -m 'Zesit Admin #{version} — release macOS'")
+  sh_root("git push origin desktop && git push origin v#{version}")
+  asset = "/tmp/Zesit.Admin-#{version}.dmg"
+  FileUtils.cp(dmg_path(version), asset)
+  sh_root("env GH_TOKEN=#{gh} GITHUB_TOKEN=#{gh} gh release create v#{version} --repo #{REPO} --title 'Zesit Admin v#{version} — macOS (DMG)' --notes-file #{notes} #{asset}")
+  UI.success("Release publiée : https://github.com/#{REPO}/releases/tag/v#{version}")
+end
+
+lane :macos_release do |options|
+  version = options[:version] or UI.user_error!("version requise : fastlane macos_release version:1.0.1")
+  dmg = macos_build(version: version)
+  macos_notarize(dmg: dmg)
+  notes = options[:notes_file] || macos_notes(version: version, dmg: dmg)
+  macos_publish(version: version, notes_file: notes)
+end

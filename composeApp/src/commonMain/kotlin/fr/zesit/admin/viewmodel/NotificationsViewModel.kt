@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import fr.zesit.admin.apns.ApnsRegistrar
 import fr.zesit.admin.data.AppSettings
+import fr.zesit.admin.data.ThemeMode
 import fr.zesit.admin.di.AppContainer
 import fr.zesit.admin.model.Notification
 import fr.zesit.admin.ntfy.NtfyApi
@@ -32,6 +33,12 @@ class NotificationsViewModel(private val container: AppContainer) : ViewModel() 
     val uiState: StateFlow<NotificationsUiState> = _uiState.asStateFlow()
 
     val settings: StateFlow<AppSettings> get() = container.settingsRepository.appSettings
+
+    /** Préférence d'apparence (écran Réglages) — appliquée à la racine de l'app. */
+    val themeMode: StateFlow<ThemeMode> get() = container.themeRepository.themeMode
+
+    /** Environnement d'exécution (plateforme, valeurs par défaut communes). */
+    val env get() = container.env
 
     private var collectorJob: Job? = null
 
@@ -65,19 +72,23 @@ class NotificationsViewModel(private val container: AppContainer) : ViewModel() 
             collectorJob = viewModelScope.launch {
                 syncThenListen(settings)
             }
+        } else if (!settings.isConfigured) {
+            // Déconnexion ntfy (ou réinitialisation) : stoppe l'écoute du topic précédent.
+            collectorJob?.cancel()
+            collectorJob = null
         }
     }
 
     /** Poll initial (historique) puis WebSocket temps réel. */
     private suspend fun syncThenListen(settings: AppSettings) {
         try {
-            val history = api.poll(settings.baseUrl, settings.topic, settings.token, sinceId = null)
+            val history = api.poll(settings.baseUrl, settings.topic, container.secrets.ntfyAccessToken(), sinceId = null)
             container.notificationRepository.addAll(history)
             _uiState.value = _uiState.value.copy(lastError = null)
         } catch (e: Exception) {
             _uiState.value = _uiState.value.copy(lastError = e.message)
         }
-        api.connect(settings.baseUrl, settings.topic, settings.token).collect { event ->
+        api.connect(settings.baseUrl, settings.topic, container.secrets.ntfyAccessToken()).collect { event ->
             when (event) {
                 NtfyEvent.Connected ->
                     _uiState.value = _uiState.value.copy(connected = true)
@@ -104,7 +115,7 @@ class NotificationsViewModel(private val container: AppContainer) : ViewModel() 
                 val missed = api.poll(
                     settings.baseUrl,
                     settings.topic,
-                    settings.token,
+                    container.secrets.ntfyAccessToken(),
                     sinceId = container.notificationRepository.lastMessageId,
                 )
                 container.notificationRepository.addAll(missed)
@@ -121,11 +132,53 @@ class NotificationsViewModel(private val container: AppContainer) : ViewModel() 
         container.settingsRepository.save(newSettings)
     }
 
+    /**
+     * Connexion ntfy depuis la page Notifications (état non connecté) : seul le
+     * topic est saisi — l'URL vient de l'environnement, le token (NTFY_TOKEN)
+     * est résolu via les secrets installés par AppContainer.
+     */
+    fun connectNtfy(topic: String) {
+        val current = container.settingsRepository.appSettings.value
+        container.settingsRepository.save(
+            current.copy(
+                baseUrl = container.env.ntfyBaseUrlDefault.trim().trimEnd('/'),
+                topic = topic.trim(),
+            ),
+        )
+    }
+
+    /** true si le token ntfy est disponible (installé depuis l'environnement). */
+    fun hasSecretToken(): Boolean = !container.secrets.ntfyAccessToken().isNullOrBlank()
+
+    /** Déconnexion ntfy (bouton power de la page Notifications) : efface les réglages ntfy. */
+    fun disconnectNtfy() {
+        val current = container.settingsRepository.appSettings.value
+        container.settingsRepository.save(current.copy(baseUrl = "", topic = ""))
+    }
+
+    /** Change le mode d'apparence (écran Réglages) : Système / Clair / Sombre. */
+    fun setTheme(mode: ThemeMode) {
+        container.themeRepository.set(mode)
+    }
+
+    /**
+     * Réinitialisation des données (écran Réglages) : efface credentials ntfy
+     * + KPI, la session JWT, l'historique des notifications et les hypothèses
+     * KPI. L'apparence et les autres préférences sont conservées. Les écrans
+     * réagissent via les StateFlow (retour aux panneaux de connexion).
+     */
+    fun resetData() {
+        container.settingsRepository.save(AppSettings())
+        container.kpiSessionStore.set(null)
+        container.kpiHypothesesStore.clear()
+        container.notificationRepository.clear()
+    }
+
     /** Test de connexion (auth ntfy) depuis l'écran réglages. */
     fun testConnection(settings: AppSettings, onResult: (Boolean, String?) -> Unit) {
         viewModelScope.launch {
             try {
-                val ok = api.checkAccess(settings.baseUrl, settings.topic, settings.token)
+                val ok = api.checkAccess(settings.baseUrl, settings.topic, container.secrets.ntfyAccessToken())
                 onResult(ok, if (ok) null else "HTTP non 2xx — topic inaccessible")
             } catch (e: Exception) {
                 onResult(false, e.message)
@@ -142,7 +195,7 @@ class NotificationsViewModel(private val container: AppContainer) : ViewModel() 
         val settings = currentSettings ?: return
         viewModelScope.launch {
             try {
-                ApnsRegistrar(api, settings).register(tokenHex)
+                ApnsRegistrar(api, settings, container.secrets.ntfyAccessToken()).register(tokenHex)
                 _uiState.value = _uiState.value.copy(
                     apnsStatus = "APNs enregistré (${apnsEnvLabel()}) — push natif actif",
                 )

@@ -19,8 +19,8 @@ import fr.zesit.admin.viewmodel.KpiViewModel
  * dédié, remplacer le corps de l'actual concerné.
  */
 @Composable
-actual fun KpiScreen(viewModel: KpiViewModel, modifier: Modifier, onOpenSettings: () -> Unit) =
-    DefaultKpiScreen(viewModel, modifier, onOpenSettings)
+actual fun KpiScreen(viewModel: KpiViewModel, modifier: Modifier) =
+    DefaultKpiScreen(viewModel, modifier)
 
 @Composable
 actual fun KpiCard(label: String, value: String, sub: String?, tone: KpiTone, modifier: Modifier) =
@@ -70,7 +70,10 @@ internal actual fun Chart(
     refIndex: Int?,
     refLabel: String?,
     zeroColor: Color,
-) = DefaultChart(xLabels, bars, lines, modifier, height, refIndex, refLabel, zeroColor)
+    valueFormat: (Double) -> String,
+    tooltipLabels: List<String>,
+    seriesNames: List<String>,
+) = DefaultChart(xLabels, bars, lines, modifier, height, refIndex, refLabel, zeroColor, valueFormat, tooltipLabels, seriesNames)
 
 @Composable
 internal actual fun ChartCard(

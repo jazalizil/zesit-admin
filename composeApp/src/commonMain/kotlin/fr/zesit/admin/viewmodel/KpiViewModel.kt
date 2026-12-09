@@ -91,6 +91,9 @@ class KpiViewModel(private val container: AppContainer) : ViewModel() {
 
     private var lastComputed: KpiInputs? = null
 
+    /** true tant que le premier chargement du modèle n'est pas reparti sans délai. */
+    private var firstLoad = true
+
     init {
         viewModelScope.launch {
             session.state.collectLatest { st -> onSessionState(st) }
@@ -98,7 +101,13 @@ class KpiViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch {
             inputsFlow.collectLatest { inputs ->
                 if (inputs != null) {
-                    delay(REFRESH_DEBOUNCE_MS)
+                    // Premier chargement après (re)connexion : pas de délai —
+                    // le debounce ne sert qu'à regrouper les ajustements d'hypothèses.
+                    if (firstLoad) {
+                        firstLoad = false
+                    } else {
+                        delay(REFRESH_DEBOUNCE_MS)
+                    }
                     refresh()
                 }
             }
@@ -118,6 +127,7 @@ class KpiViewModel(private val container: AppContainer) : ViewModel() {
         )
         // (Re)connexion : hydrate les hypothèses puis charge la liste des modèles.
         if (st.connected && !previousConnected) {
+            firstLoad = true
             viewModelScope.launch { hydrate() }
         }
     }
@@ -222,10 +232,48 @@ class KpiViewModel(private val container: AppContainer) : ViewModel() {
 
     // --- Session ---
 
+    /** Réglages KPI enregistrés (pré-remplissage du panneau de connexion). */
+    val settings get() = container.settingsRepository.appSettings
+
+    /** Environnement d'exécution (plateforme, valeurs par défaut communes). */
+    val env get() = container.env
+
+    /**
+     * Connexion depuis la page KPI (état non connecté) : enregistre les
+     * identifiants puis relance la session (login automatique par KpiSession).
+     */
+    fun connectKpi(user: String, password: String) {
+        // L'URL du serveur vient de l'environnement (env.json → AppEnv), elle
+        // n'est plus saisie dans le panneau de connexion.
+        container.settingsRepository.save(
+            container.settingsRepository.appSettings.value.copy(
+                kpiBaseUrl = container.env.kpiBaseUrlDefault.trim().trimEnd('/'),
+                kpiUser = user.trim(),
+                kpiPassword = password,
+            ),
+        )
+        session.reconnect()
+    }
+
     fun logout() = session.logout()
 
     /** Reconnexion explicite (après logout ou erreur d'identifiants). */
     fun reconnect() = session.reconnect()
+
+    /**
+     * Réessai depuis l'état de chargement en erreur : si la session est bonne
+     * mais que le calcul du modèle a échoué ( réseau, serveur), relance
+     * directement le recalcul au lieu d'attendre une hypothétique reconnexion.
+     */
+    fun retryLoad() {
+        val state = _uiState.value
+        if (state.connected && state.inputs != null) {
+            _uiState.value = state.copy(error = null)
+            viewModelScope.launch { refresh() }
+        } else {
+            reconnect()
+        }
+    }
 
     fun clearNotice() {
         _uiState.value = _uiState.value.copy(notice = null)

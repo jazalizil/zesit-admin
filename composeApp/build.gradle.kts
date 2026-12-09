@@ -104,6 +104,9 @@ compose {
                 // Icône du .app/.dmg (macOS) — AppIcon.icns dérivé du même
                 // artwork que les icônes iOS/Android.
                 macOS {
+                    // bundleID reverse DNS : CFBundleIdentifier du .app + préfixe
+                    // utilisé par le plugin pour localiser le certificat de signature.
+                    bundleID = "fr.zesit.admin"
                     iconFile.set(project.file("packaging/AppIcon.icns"))
                     // Signature Developer ID + notarisation Apple, activées seulement si
                     // les secrets viennent de l'environnement (jamais commités) :
